@@ -51,7 +51,8 @@ pub enum TrinoUser {
     Rules,
     /// Reads gold and its tables' `$refs`: a statement `run_as` report.
     Report,
-    /// Prepares and maintains its dataset's bronze and silver.
+    /// Prepares and maintains its dataset's bronze and silver (and its
+    /// scratch rows), or gold's tables for a `maintain` with no dataset.
     Maint,
     /// Reads its source and loads its dataset's bronze.
     Extract,
@@ -91,7 +92,10 @@ impl TrinoUser {
     pub fn of_kind(kind: &str) -> Option<Self> {
         match kind {
             "evaluate" | "backfill" | "rule_test" | "retract" | "slas" => Some(Self::Rules),
-            "prepare" => Some(Self::Maint),
+            // A dataset's tables prepared or maintained, or gold's
+            // maintained as `job_maint_gold` (core decision 0090, point
+            // 6.5, ruling 125).
+            "prepare" | "maintain" => Some(Self::Maint),
             "extract" => Some(Self::Extract),
             "tables" | "map" | "records" => Some(Self::Source),
             "test_rule" => Some(Self::Sample),
