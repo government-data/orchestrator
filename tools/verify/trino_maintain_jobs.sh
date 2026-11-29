@@ -9,7 +9,8 @@
 #     `dataset`);
 #   - `job_maint_gold` on gold's tables, with `SELECT` and `DELETE` only
 #     (no ownership): `optimize(file_size_threshold => '100MB')`, whole and
-#     `WHERE dataset = …`.
+#     `WHERE dataset = …`;
+#   - the columns `optimize` answers (a bundle declares them).
 # Each outcome is recorded; the run fails only on a setup step.
 #
 # Run alone, never during a build, from the repository's root:
@@ -34,6 +35,19 @@ WAREHOUSE=qs-verify-warehouse
 ]}
 JSON
 et_pki
+mkdir -p "$D/bin"
+cat >"$D/bin/cols.sh" <<'SH'
+#!/bin/bash
+# cols.sh SQL (token in T): the first answer's columns, as JSON.
+call() { curl -sS --cacert /run/qd-node/ca.crt -H "Authorization: Bearer $T" "$@"; }
+r=$(call --data-binary "$1" https://localhost/v1/statement)
+while :; do
+  case $r in *'"columns":'*) c=${r#*'"columns":'}; echo "${c%%,\"data\"*}" | cut -c1-700; exit 0 ;; esac
+  [[ $r =~ \"nextUri\":\"([^\"]+)\" ]] || { echo none; exit 0; }
+  sleep 0.2; r=$(call "${BASH_REMATCH[1]}")
+done
+SH
+chmod 755 "$D/bin/cols.sh"
 et_rustfs || exit 1
 et_rules "$D/rules.json"
 et_core
@@ -62,10 +76,15 @@ done
 setup "INSERT INTO lake.$S VALUES ('old-job', 'loans', 'a'), ('old-job', 'cards', 'b')"
 
 files() { tq "$admin" "SELECT count(*) FROM lake.$1 WHERE content = 0" ; }
+# The answer's columns, as Trino names and types them (a bundle declares
+# them): /verify/cols.sh, written before the coordinator starts.
+columns() { docker exec -e T="$1" "$P-coordinator" /verify/cols.sh "$2"; }
 info "bronze data files before: $(files "loans_bronze.\"loans\$files\"")"
 tq_ok "maint: optimize WHERE cut (100MB)" "$maint" \
   "ALTER TABLE lake_maint.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'"
 info "bronze data files after: $(files "loans_bronze.\"loans\$files\"")"
+info "optimize answers columns: $(columns "$maint" "ALTER TABLE lake_maint.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'")"
+info "a DELETE answers columns: $(columns "$admin" "DELETE FROM lake.$B WHERE _load = 'none'")"
 expect "maint: a superseded load counted as its own user" '[[3]]' \
   "$(tq "$maint" "SELECT count(*) FROM lake_maint.$B WHERE cut = DATE '2026-10-31' AND _load = 'j1'")"
 tq_ok "maint: the superseded load's partition-only DELETE" "$maint" \
