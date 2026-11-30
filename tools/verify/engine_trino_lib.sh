@@ -146,7 +146,7 @@ et_coordinator() {
     -v "$D/secrets/trino-shared-secret:/run/secrets/trino-shared-secret:ro" \
     -v "$D/secrets/lake-query-engine-access-key:/run/secrets/lake-query-engine-access-key:ro" \
     -v "$D/secrets/lake-query-engine-secret-key:/run/secrets/lake-query-engine-secret-key:ro" \
-    --tmpfs /spill:uid=1000,gid=1000 "$TRINO_IMAGE" >/dev/null || return 1
+    --tmpfs /home/trino:uid=1000,gid=1000 "$TRINO_IMAGE" >/dev/null || return 1
   for _ in $(seq 1 90); do
     docker logs "$P-coordinator" 2>&1 | grep -q "SERVER STARTED" && return 0
     docker ps -q --filter "name=^$P-coordinator$" | grep -q . || break
