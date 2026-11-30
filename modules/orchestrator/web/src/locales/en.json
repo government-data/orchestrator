@@ -7,7 +7,8 @@
   "nav": {
     "label": "Orchestrator",
     "flows": "Flows",
-    "back": "← Quality Data"
+    "back": "← Quality Data",
+    "runs": "Runs"
   },
   "signIn": {
     "working": "Signing you in…",
@@ -40,6 +41,68 @@
       "active": "Active",
       "paused": "Paused",
       "disabled": "Disabled"
+    },
+    "seeRuns": "See its runs"
+  },
+  "pager": {
+    "label": "Pages",
+    "range": "{{from}}–{{to}} of {{total}}",
+    "previous": "Previous",
+    "next": "Next",
+    "page": "Page {{page}} of {{pages}}"
+  },
+  "runs": {
+    "title": "Runs",
+    "subtitle": "Every run, newest first.",
+    "flow": "Flow",
+    "state": "State",
+    "allStates": "All states",
+    "from": "From",
+    "to": "To",
+    "allFlows": "All flows",
+    "trigger": "Started by",
+    "queuedAt": "Queued",
+    "duration": "Duration",
+    "attempt": "Attempt",
+    "none": "No runs.",
+    "states": {
+      "queued": "Queued",
+      "running": "Running",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "timed_out": "Timed out",
+      "cancelled": "Cancelled",
+      "lost": "Lost"
+    },
+    "triggers": {
+      "manual": "A person",
+      "schedule": "A schedule"
+    }
+  },
+  "run": {
+    "title": "Run",
+    "subtitle": "A run and its log.",
+    "cancel": "Cancel",
+    "cancelConfirm": "Cancel this run?",
+    "cancelAsked": "Cancelling: the runner was asked to stop it.",
+    "startedAt": "Started",
+    "finishedAt": "Finished",
+    "cluster": "Cluster",
+    "progress": "Progress",
+    "interruption": "Interrupted",
+    "errorClass": "Error",
+    "flowRuns": "The flow's runs",
+    "retryOf": "The run it repeats",
+    "counts": "Counts",
+    "log": "Log",
+    "noLog": "No log lines yet.",
+    "interruptions": {
+      "system": "The system ended the engine (memory, shutdown)",
+      "runner_stopped": "The runner was stopped",
+      "runner_restarted": "The runner restarted",
+      "runner_lost": "The runner stopped answering",
+      "runner_isolated": "The runner lost the orchestrator",
+      "low_disk": "The runner's disk was too full"
     }
   }
 }

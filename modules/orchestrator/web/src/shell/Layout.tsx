@@ -3,7 +3,10 @@ import { For, type ParentComponent } from "solid-js";
 import { LANGS, lang, setLang, t } from "../i18n";
 
 /** The screens' menu (the routes in App.tsx). */
-const NAV = [{ path: "/flows", key: "nav.flows" }];
+const NAV = [
+  { path: "/flows", key: "nav.flows" },
+  { path: "/runs", key: "nav.runs" },
+];
 
 export const Layout: ParentComponent = (props) => (
   <div class="admin">

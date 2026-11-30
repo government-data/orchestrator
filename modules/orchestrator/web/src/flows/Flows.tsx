@@ -1,4 +1,4 @@
-import { useSearchParams } from "@solidjs/router";
+import { A, useSearchParams } from "@solidjs/router";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { api, type Flow } from "../api";
 import { Page, Problem } from "../shell/common";
@@ -84,7 +84,9 @@ export const Flows = () => {
               {(flow) => (
                 <tr>
                   <td>
-                    <strong>{flow.name}</strong>
+                    <A class="link" href={`/runs?flow=${flow.id}`} title={t("flows.seeRuns")}>
+                      {flow.name}
+                    </A>
                     <Show when={flow.description}>
                       <div class="muted">{flow.description}</div>
                     </Show>
@@ -114,7 +116,9 @@ export const Flows = () => {
                         </button>
                       }
                     >
-                      <span class="badge badge--active">{t("flows.queued")}</span>
+                      <A class="badge badge--active" href={`/runs/${started()?.run}`}>
+                        {t("flows.queued")}
+                      </A>
                     </Show>
                   </td>
                 </tr>
