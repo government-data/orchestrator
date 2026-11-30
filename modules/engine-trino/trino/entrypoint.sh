@@ -26,12 +26,13 @@ render "$MODULE/etc/session-property-config.json.in" "$ETC/session-property-conf
 cat >>"$ETC/config.properties" <<PROPS
 
 # Tier ${TRINO_TIER:-s} (tiers.sh): the pool is the heap less the headroom;
-# the rule jobs' cap per node and per query; spill on its own volume.
+# the rule jobs' cap per node and per query; spill on its own volume, at
+# the image's /home/trino (compose.yml).
 memory.heap-headroom-per-node=${TRINO_HEADROOM}
 query.max-memory-per-node=${TRINO_NODE_CAP}
 query.max-memory=${TRINO_QUERY_CAP}
 spill-enabled=true
-spiller-spill-path=/spill
+spiller-spill-path=/home/trino
 spill-compression-codec=LZ4
 retry-policy=${TRINO_RETRY_POLICY}
 PROPS
@@ -47,6 +48,14 @@ TRINO_LAKE_ACCESS_KEY=$(secret /run/secrets/lake-query-engine-access-key)
 TRINO_LAKE_SECRET_KEY=$(secret /run/secrets/lake-query-engine-secret-key)
 export TRINO_SHARED_SECRET TRINO_LAKE_ACCESS_KEY TRINO_LAKE_SECRET_KEY
 
+# The issuer is the web's address, whose certificate may be public (Let's
+# Encrypt) or the installation's: curl trusts the image's public roots and
+# the installation's CA together (--cacert alone would drop the public ones).
+TRUST=/data/trino/trust.pem
+cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem >"$TRUST.tmp"
+if [ -f /run/qd-node/ca.crt ]; then cat /run/qd-node/ca.crt >>"$TRUST.tmp"; fi
+mv "$TRUST.tmp" "$TRUST"
+
 # The core's keys: Trino 484 verifies RSA and EC keys from files; a P-256
 # public key in X.509 form is a fixed 27-byte header then x and y.
 P256_HEADER='\x30\x59\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\x03\x01\x07\x03\x42\x00\x04'
@@ -57,9 +66,8 @@ b64std() { # base64url without padding -> base64
   printf '%s' "$s"
 }
 sync_jwks() {
-  local jwks key kid x y dir=/data/trino/jwks ca=()
-  [ -f /run/qd-node/ca.crt ] && ca=(--cacert /run/qd-node/ca.crt)
-  jwks=$(curl --fail --silent --show-error --max-time 10 "${ca[@]}" "$TRINO_JWKS_URL") || return 0
+  local jwks key kid x y dir=/data/trino/jwks
+  jwks=$(curl --fail --silent --show-error --max-time 10 --cacert "$TRUST" "$TRINO_JWKS_URL") || return 0
   mkdir -p "$dir"
   while [[ $jwks =~ \{([^{}]*)\} ]]; do
     key=${BASH_REMATCH[1]}

@@ -5,7 +5,7 @@
 # `engine-trino-v` + this version. Trino's release is `trino-cluster`'s
 # version, which query-trino's workers require exactly.
 name: engine-trino
-version: 0.1.1
+version: 0.1.2
 
 provides:
   capabilities:
@@ -69,7 +69,7 @@ data:
       critical: true
     - name: spill
       service: coordinator
-      path: /spill
+      path: /home/trino
       critical: false
 
 health:
