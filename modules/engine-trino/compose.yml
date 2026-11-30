@@ -34,7 +34,7 @@
 # orchestrator's route on that entry point; unset:
 # https://<QD_CORE_NAME>/modules/orchestrator, the agent's internal route),
 # QD_LAKE_GATE (<lake machine>:443), QD_LAKE_NAME (<lake machine>),
-# TRINO_LAKE_WAREHOUSE,
+# QD_LAKE_WAREHOUSE (the platform's warehouse, as the core hands a role it),
 # QD_OIDC_MACHINE_CLIENT_ID (the module's machine client; its secret is
 # the agent's oidc-machine-secret file).
 # Optional: TRINO_TIER (s), TRINO_WORKERS, RUNNER_CONCURRENCY (1).
@@ -101,7 +101,7 @@ services:
       TRINO_JWKS_URL: ${QD_OIDC_ISSUER:?}/oauth/jwks
       TRINO_RULES_URL: http://rules:8070/rules.json
       TRINO_LAKE_S3_URL: http://127.0.0.1:9000
-      TRINO_LAKE_WAREHOUSE: ${TRINO_LAKE_WAREHOUSE:?}
+      TRINO_LAKE_WAREHOUSE: ${QD_LAKE_WAREHOUSE:?}
     extra_hosts:
       - "trino.${QD_CORE_NAME:?}:127.0.0.1"
       - "${QD_CORE_NAME:?}:host-gateway"
