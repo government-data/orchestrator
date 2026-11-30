@@ -1,0 +1,45 @@
+{
+  "app": {
+    "name": "Orquestador",
+    "language": "Idioma",
+    "loading": "Cargando…"
+  },
+  "nav": {
+    "label": "Orquestador",
+    "flows": "Flujos",
+    "back": "← Quality Data"
+  },
+  "signIn": {
+    "working": "Iniciando sesión…",
+    "failed": "No se pudo completar el inicio de sesión.",
+    "again": "Iniciar sesión de nuevo"
+  },
+  "errors": {
+    "forbidden": "No tiene permiso para esto: pídalo a un administrador.",
+    "unavailable": "El orquestador no puede responder ahora. Intente de nuevo en un momento.",
+    "notFound": "Ya no existe.",
+    "refused": "Rechazado: {{why}}",
+    "unexpected": "Algo salió mal. Intente de nuevo.",
+    "noPage": "Esta página no existe"
+  },
+  "flows": {
+    "title": "Flujos",
+    "subtitle": "Lo que ejecuta el orquestador, por carpeta.",
+    "folder": "Carpeta",
+    "allFolders": "Todas las carpetas",
+    "search": "Buscar",
+    "name": "Nombre",
+    "engine": "Motor",
+    "kind": "Tipo",
+    "timeout": "Tiempo máximo",
+    "status": "Estado",
+    "none": "No hay flujos.",
+    "runNow": "Ejecutar ahora",
+    "queued": "En cola",
+    "statuses": {
+      "active": "Activo",
+      "paused": "En pausa",
+      "disabled": "Desactivado"
+    }
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "app": {
+    "name": "Orchestrator",
+    "language": "Language",
+    "loading": "Loading…"
+  },
+  "nav": {
+    "label": "Orchestrator",
+    "flows": "Flows",
+    "back": "← Quality Data"
+  },
+  "signIn": {
+    "working": "Signing you in…",
+    "failed": "The sign-in did not complete.",
+    "again": "Sign in again"
+  },
+  "errors": {
+    "forbidden": "You may not do this: ask an administrator for the permission.",
+    "unavailable": "The orchestrator cannot answer now. Try again in a moment.",
+    "notFound": "It no longer exists.",
+    "refused": "Refused: {{why}}",
+    "unexpected": "Something went wrong. Try again.",
+    "noPage": "There is no such page"
+  },
+  "flows": {
+    "title": "Flows",
+    "subtitle": "What the orchestrator runs, by folder.",
+    "folder": "Folder",
+    "allFolders": "All folders",
+    "search": "Search",
+    "name": "Name",
+    "engine": "Engine",
+    "kind": "Kind",
+    "timeout": "Timeout",
+    "status": "Status",
+    "none": "No flows.",
+    "runNow": "Run now",
+    "queued": "Queued",
+    "statuses": {
+      "active": "Active",
+      "paused": "Paused",
+      "disabled": "Disabled"
+    }
+  }
+}
