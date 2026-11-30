@@ -18,8 +18,9 @@
 # Required environment (the module's .env): the agent's QD_SECRETS_DIR,
 # QD_DB_* and QD_OIDC_*; QD_MACHINE_DIR (the master's machine certificate:
 # ca.crt, machine.pem); QD_CORE_NAME (the master's machine name, as in its
-# certificate) and CORE_URL (the core's internal entry point on 443:
-# https://<QD_CORE_NAME>/api). Optional: QD_DB_SSLMODE (verify-full);
+# certificate) and QD_CORE_URL (the core's internal entry point on 443:
+# https://<QD_CORE_NAME>/api), all three written by quality-sdk's agent into
+# every module it provisions (quality-sdk decision 0012, ruling R1). Optional: QD_DB_SSLMODE (verify-full);
 # ORCHESTRATOR_CORE_FLOW, the id of the flow the core's schedules fire on
 # and its chains start on (unset: the flow the core makes through
 # /internal/core-flow, kept in the database).
@@ -77,7 +78,7 @@ services:
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_PEOPLE_CLIENT_ID: ${QD_OIDC_PEOPLE_CLIENT_ID:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
-      CORE_URL: ${CORE_URL:?}
+      CORE_URL: ${QD_CORE_URL:?}
       ORCHESTRATOR_CORE_FLOW: ${ORCHESTRATOR_CORE_FLOW:-}
       QD_METRICS_DIR: /run/qd-metrics
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]

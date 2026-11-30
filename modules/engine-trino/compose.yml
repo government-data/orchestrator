@@ -27,11 +27,14 @@
 #
 # Required environment (the module's .env): QD_MACHINE_DIR (the master's
 # machine certificate: ca.crt, machine.pem), QD_SECRETS_DIR, QD_OIDC_ISSUER,
-# TRINO_NODE_NAME (the master's machine name, as in its certificate),
-# CORE_URL (the core's internal entry point on 443: https://<master's
-# machine name>/api), ORCHESTRATOR_URL (its route on that entry point),
+# QD_CORE_NAME (the master's machine name, as in its certificate) and
+# QD_CORE_URL (the core's internal entry point on 443: https://<master's
+# machine name>/api), which quality-sdk's agent writes into every module it
+# provisions (quality-sdk decision 0012, ruling R1); ORCHESTRATOR_URL (the
+# orchestrator's route on that entry point; unset:
+# https://<QD_CORE_NAME>/modules/orchestrator, the agent's internal route),
 # QD_LAKE_GATE (<lake machine>:443), QD_LAKE_NAME (<lake machine>),
-# TRINO_LAKE_WAREHOUSE,
+# QD_LAKE_WAREHOUSE (the platform's warehouse, as the core hands a role it),
 # QD_OIDC_MACHINE_CLIENT_ID (the module's machine client; its secret is
 # the agent's oidc-machine-secret file).
 # Optional: TRINO_TIER (s), TRINO_WORKERS, RUNNER_CONCURRENCY (1).
@@ -81,7 +84,7 @@ services:
     entrypoint: ["/etc/trino-module/entrypoint.sh"]
     networks:
       engine:
-        aliases: ["trino.${TRINO_NODE_NAME:?}"]
+        aliases: ["trino.${QD_CORE_NAME:?}"]
       edge:
         aliases: [engine-trino-coordinator]
     # Trino runs as uid 1000 and listens on 443 in its own namespace.
@@ -92,16 +95,16 @@ services:
     environment:
       TRINO_TIER: ${TRINO_TIER:-s}
       TRINO_NODE_ID: coordinator
-      TRINO_INTERNAL_ADDRESS: trino.${TRINO_NODE_NAME:?}
-      TRINO_DISCOVERY_URI: https://trino.${TRINO_NODE_NAME:?}
+      TRINO_INTERNAL_ADDRESS: trino.${QD_CORE_NAME:?}
+      TRINO_DISCOVERY_URI: https://trino.${QD_CORE_NAME:?}
       TRINO_JWT_ISSUER: ${QD_OIDC_ISSUER:?}
       TRINO_JWKS_URL: ${QD_OIDC_ISSUER:?}/oauth/jwks
       TRINO_RULES_URL: http://rules:8070/rules.json
       TRINO_LAKE_S3_URL: http://127.0.0.1:9000
-      TRINO_LAKE_WAREHOUSE: ${TRINO_LAKE_WAREHOUSE:?}
+      TRINO_LAKE_WAREHOUSE: ${QD_LAKE_WAREHOUSE:?}
     extra_hosts:
-      - "trino.${TRINO_NODE_NAME:?}:127.0.0.1"
-      - "${TRINO_NODE_NAME:?}:host-gateway"
+      - "trino.${QD_CORE_NAME:?}:127.0.0.1"
+      - "${QD_CORE_NAME:?}:host-gateway"
     volumes:
       - ./trino:/etc/trino-module:ro
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
@@ -150,11 +153,11 @@ services:
     networks: [engine]
     secrets: [oidc-machine-secret]
     environment:
-      CORE_URL: ${CORE_URL:?}
+      CORE_URL: ${QD_CORE_URL:?}
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       RULES_LISTEN: 0.0.0.0:8070
-    extra_hosts: ["${TRINO_NODE_NAME:?}:host-gateway"]
+    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
 
@@ -170,14 +173,14 @@ services:
     stop_grace_period: 2m
     secrets: [oidc-machine-secret]
     environment:
-      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:?}
-      CORE_URL: ${CORE_URL:?}
+      ORCHESTRATOR_URL: ${ORCHESTRATOR_URL:-https://${QD_CORE_NAME:?}/modules/orchestrator}
+      CORE_URL: ${QD_CORE_URL:?}
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
-      TRINO_URL: https://trino.${TRINO_NODE_NAME:?}
+      TRINO_URL: https://trino.${QD_CORE_NAME:?}
       TRINO_VERSION: "484"
       TRINO_TIER: ${TRINO_TIER:-s}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
-    extra_hosts: ["${TRINO_NODE_NAME:?}:host-gateway"]
+    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro

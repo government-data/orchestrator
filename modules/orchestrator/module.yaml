@@ -4,7 +4,7 @@
 # no engine. Its version is the module's own; a release tag is
 # `orchestrator-v` + this version.
 name: orchestrator
-version: 0.1.0
+version: 0.1.1
 
 provides:
   capabilities:
