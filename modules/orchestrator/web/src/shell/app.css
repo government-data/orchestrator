@@ -354,3 +354,9 @@ body {
 .log__err {
   color: var(--status-critical);
 }
+
+.flags {
+  margin: 0 0 0.4rem;
+  padding: 0;
+  list-style: none;
+}

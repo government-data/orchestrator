@@ -4,7 +4,7 @@
 # no engine. Its version is the module's own; a release tag is
 # `orchestrator-v` + this version.
 name: orchestrator
-version: 0.1.2
+version: 0.2.0
 
 provides:
   capabilities:
@@ -34,13 +34,24 @@ consumes:
     - topic: core.iam.changed
       version: 1
 
-# The people's API at /orchestrator/api/v1/… on the web entry point; the
-# agent writes Traefik's route to the `server` service, reached on
-# data-quality-edge as orchestrator-server (compose.yml).
+# The people's web at /orchestrator/ and their API at /orchestrator/api/v1/…
+# on the web entry point; the agent writes Traefik's route to the `server`
+# service, reached on data-quality-edge as orchestrator-server (compose.yml).
 route:
   path: /orchestrator
   service: server
   port: 8080
+
+# The core's menu entry to the web, for people who may see flows. The web
+# follows the language chosen in the core, so one path serves both.
+menu:
+  label:
+    en: Orchestrator
+    es: Orquestador
+  path:
+    en: /orchestrator/
+    es: /orchestrator/
+  requires: orchestrator:ViewFlows
 
 # A person calls with an access token of the people's client (EdDSA); what
 # they may do is what the core says they hold now, never a token's claim.
@@ -53,6 +64,8 @@ auth: oidc
 oidc:
   machine:
     audiences: [core]
+  # The web signs people in by authorization code and PKCE; the server
+  # trades the code with the client's secret (oidc-people-secret).
   people:
     redirect_paths: [/orchestrator/auth/callback]
     logout_paths: [/orchestrator/]
