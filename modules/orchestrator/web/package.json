@@ -1,0 +1,28 @@
+{
+  "name": "orchestrator-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The orchestrator's web: flows, runs and imports for people",
+  "packageManager": "pnpm@10.33.2",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@solidjs/router": "^0.15.4",
+    "i18next": "^25.5.2",
+    "solid-js": "^1.9.17"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^6.4.4",
+    "vite-plugin-solid": "^2.11.14",
+    "vitest": "^4.1.12"
+  }
+}

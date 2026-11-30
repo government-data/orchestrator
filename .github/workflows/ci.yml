@@ -2,7 +2,8 @@ name: CI
 
 # On every pull request, on main, every week and on a manual run: the secret
 # scan, the Rust workspace (format, file sizes, lint, tests), its
-# dependencies, and the gate `ci` that the other jobs feed. Public
+# dependencies, the orchestrator's web (types, tests, build, audit), and the
+# gate `ci` that the other jobs feed. Public
 # repository: GitHub-hosted runners only, read-only token, no AWS
 # credentials.
 
@@ -69,13 +70,42 @@ jobs:
       # its crates; an engine's own code lives in its module's folder.
       - name: No engine name in the core
         run: |
-          if grep -rniE 'knime|airflow|trino|python' crates --include='*.rs' --include='*.toml' --include='*.sql'; then
+          if grep -rniE 'knime|airflow|trino|python' crates --include='*.rs' --include='*.toml' --include='*.sql' \
+            || grep -rniE 'knime|airflow|trino|python' modules/orchestrator/web --exclude-dir=node_modules --exclude-dir=dist; then
             echo "an engine is named outside its module"; exit 1
           fi
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: Test
         run: cargo test --workspace --locked -- --test-threads=2
+
+  # The orchestrator's web (modules/orchestrator/web): its types, tests and
+  # build from the frozen lockfile, and its dependencies' advisories.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modules/orchestrator/web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: modules/orchestrator/web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Types
+        run: pnpm run typecheck
+      - name: Test
+        run: pnpm run test
+      - name: Build
+        run: pnpm run build
+      - name: Audit (high and critical)
+        run: pnpm audit --audit-level high
 
   # Vulnerabilities in the whole tree, and where each crate comes from.
   deny:
@@ -94,7 +124,7 @@ jobs:
   # The one check to require: green when every job passed.
   ci:
     if: always()
-    needs: [secrets, rust, deny]
+    needs: [secrets, rust, web, deny]
     runs-on: ubuntu-latest
     steps:
       - name: Every job passed

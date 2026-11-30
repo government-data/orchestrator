@@ -1,0 +1,123 @@
+/* The core web's design tokens (its apps/web/src/shell/theme.css), copied so
+   the orchestrator looks like the same product; keep them in step. */
+
+:root {
+  /* --- Primitives: palette ------------------------------------------- */
+  --gray-0: #ffffff;
+  --gray-50: #f4f5f7;
+  --gray-100: #e3e6ea;
+  --gray-300: #c7cdd6;
+  --gray-500: #6b7686;
+  --gray-800: #1b2430;
+  --gray-900: #10141c;
+  /* The accent: #2f5bd3 clears AA (5.9:1) with white text, where the
+     earlier #4c6ef5 did not (4.3:1); dark mode takes #5b82ea with dark
+     text (5.3:1) (decision 0040). */
+  --blue-500: #2f5bd3;
+  --blue-300: #5b82ea;
+  --green-600: #1f8a54;
+  --green-500-a: rgba(34, 160, 96, 0.14);
+  --blue-500-a: rgba(47, 91, 211, 0.12);
+  /* Status: fixed in both modes, distinct from any series, and always
+     shown with an icon and a label, never alone (decision 0040). */
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+
+  /* --- Primitives: scales -------------------------------------------- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-pill: 999px;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+
+  /* --- Semantic tokens: light (default) ------------------------------ */
+  color-scheme: light;
+  --color-bg: var(--gray-50);
+  --color-surface: var(--gray-0);
+  --color-sidebar: var(--gray-900);
+  --color-sidebar-fg: var(--gray-300);
+  --color-sidebar-fg-strong: var(--gray-0);
+  --color-sidebar-hover: rgba(255, 255, 255, 0.06);
+  --color-border: var(--gray-100);
+  --color-text: var(--gray-800);
+  --color-muted: var(--gray-500);
+  --color-accent: var(--blue-500);
+  --color-accent-fg: #ffffff;
+  --color-accent-soft: var(--blue-500-a);
+  --color-success: var(--green-600);
+  --color-success-soft: var(--green-500-a);
+  --color-muted-soft: rgba(107, 118, 134, 0.16);
+  --shadow: 0 1px 2px rgba(16, 20, 28, 0.06), 0 4px 16px rgba(16, 20, 28, 0.05);
+  --scrim: rgba(16, 20, 28, 0.45);
+  /* Charts: one series takes the accent; status colors are never a series. */
+  --chart-series-1: var(--blue-500);
+  --chart-grid: #e8ebef;
+  --chart-axis: var(--gray-300);
+  --chart-label: var(--gray-500);
+
+  /* --- Layout constants ---------------------------------------------- */
+  --sidebar-width: 240px;
+  --sidebar-collapsed-width: 64px;
+  --topbar-height: 60px;
+  /* Institutional density: many rows on a screen (decision 0040). */
+  --row-height: 36px;
+}
+
+/* Semantic tokens: dark. Applied when the OS prefers dark AND the app has not
+   explicitly forced light. The `[data-theme]` overrides below let an in-app
+   toggle win in either direction. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: #0c0f15;
+    --color-surface: #141922;
+    --color-sidebar: #0a0d13;
+    --color-sidebar-fg: var(--gray-300);
+    --color-sidebar-fg-strong: var(--gray-0);
+    --color-sidebar-hover: rgba(255, 255, 255, 0.08);
+    --color-border: #232a35;
+    --color-text: #e7ebf0;
+    --color-muted: #9099a8;
+    --color-accent-soft: rgba(91, 130, 234, 0.2);
+    --color-muted-soft: rgba(144, 153, 168, 0.18);
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px rgba(0, 0, 0, 0.35);
+    --scrim: rgba(0, 0, 0, 0.6);
+    --color-accent: var(--blue-300);
+    --color-accent-fg: #0c0f15;
+    --chart-series-1: var(--blue-300);
+    --chart-grid: #232a35;
+    --chart-axis: #3a4351;
+    --chart-label: #9099a8;
+  }
+}
+
+/* Explicit dark, forced regardless of OS preference. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: #0c0f15;
+  --color-surface: #141922;
+  --color-sidebar: #0a0d13;
+  --color-sidebar-hover: rgba(255, 255, 255, 0.08);
+  --color-border: #232a35;
+  --color-text: #e7ebf0;
+  --color-muted: #9099a8;
+  --color-accent-soft: rgba(91, 130, 234, 0.2);
+  --color-muted-soft: rgba(144, 153, 168, 0.18);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px rgba(0, 0, 0, 0.35);
+  --scrim: rgba(0, 0, 0, 0.6);
+  --color-accent: var(--blue-300);
+  --color-accent-fg: #0c0f15;
+  --chart-series-1: var(--blue-300);
+  --chart-grid: #232a35;
+  --chart-axis: #3a4351;
+  --chart-label: #9099a8;
+}
