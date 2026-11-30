@@ -7,7 +7,8 @@
   "nav": {
     "label": "Orquestador",
     "flows": "Flujos",
-    "back": "← Quality Data"
+    "back": "← Quality Data",
+    "runs": "Ejecuciones"
   },
   "signIn": {
     "working": "Iniciando sesión…",
@@ -40,6 +41,68 @@
       "active": "Activo",
       "paused": "En pausa",
       "disabled": "Desactivado"
+    },
+    "seeRuns": "Ver sus ejecuciones"
+  },
+  "pager": {
+    "label": "Páginas",
+    "range": "{{from}}–{{to}} de {{total}}",
+    "previous": "Anterior",
+    "next": "Siguiente",
+    "page": "Página {{page}} de {{pages}}"
+  },
+  "runs": {
+    "title": "Ejecuciones",
+    "subtitle": "Todas las ejecuciones, las más recientes primero.",
+    "flow": "Flujo",
+    "state": "Estado",
+    "allStates": "Todos los estados",
+    "from": "Desde",
+    "to": "Hasta",
+    "allFlows": "Todos los flujos",
+    "trigger": "Iniciada por",
+    "queuedAt": "En cola desde",
+    "duration": "Duración",
+    "attempt": "Intento",
+    "none": "No hay ejecuciones.",
+    "states": {
+      "queued": "En cola",
+      "running": "En ejecución",
+      "succeeded": "Exitosa",
+      "failed": "Fallida",
+      "timed_out": "Tiempo agotado",
+      "cancelled": "Cancelada",
+      "lost": "Perdida"
+    },
+    "triggers": {
+      "manual": "Una persona",
+      "schedule": "Una programación"
+    }
+  },
+  "run": {
+    "title": "Ejecución",
+    "subtitle": "Una ejecución y su registro.",
+    "cancel": "Cancelar",
+    "cancelConfirm": "¿Cancelar esta ejecución?",
+    "cancelAsked": "Cancelando: se pidió al ejecutor que la detenga.",
+    "startedAt": "Inicio",
+    "finishedAt": "Fin",
+    "cluster": "Clúster",
+    "progress": "Progreso",
+    "interruption": "Interrumpida",
+    "errorClass": "Error",
+    "flowRuns": "Las ejecuciones del flujo",
+    "retryOf": "La ejecución que repite",
+    "counts": "Conteos",
+    "log": "Registro",
+    "noLog": "Aún no hay líneas de registro.",
+    "interruptions": {
+      "system": "El sistema detuvo el motor (memoria, apagado)",
+      "runner_stopped": "Se detuvo el ejecutor",
+      "runner_restarted": "El ejecutor se reinició",
+      "runner_lost": "El ejecutor dejó de responder",
+      "runner_isolated": "El ejecutor perdió el orquestador",
+      "low_disk": "El disco del ejecutor estaba demasiado lleno"
     }
   }
 }

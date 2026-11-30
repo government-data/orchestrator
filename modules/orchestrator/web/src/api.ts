@@ -76,10 +76,76 @@ export interface Flow {
   enabled: boolean;
 }
 
+export const RUN_STATES = [
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "timed_out",
+  "cancelled",
+  "lost",
+] as const;
+export type RunState = (typeof RUN_STATES)[number];
+
+/** A run as people see it: no parameters, no one who started it. */
+export interface Run {
+  id: string;
+  flow_id: string;
+  flow_name: string;
+  folder_id: string;
+  engine: string;
+  line: string;
+  kind: string;
+  cluster: string | null;
+  state: RunState;
+  trigger: string;
+  schedule_id: string | null;
+  chain_id: string | null;
+  attempt: number;
+  retry_of: string | null;
+  queued_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  runner: string | null;
+  progress_fraction: number | null;
+  cancel_requested: boolean;
+  interruption: string | null;
+  error_class: string | null;
+  counts: Record<string, unknown> | null;
+}
+
+export interface RunFilter {
+  flow?: string;
+  folder?: string;
+  state?: string;
+  from?: string;
+  to?: string;
+  limit: number;
+  offset: number;
+}
+
+export interface LogLine {
+  seq: number;
+  stream: string;
+  line: string;
+  logged_at: string;
+}
+
 export const api = {
   folders: () => call<{ folders: Folder[] }>("GET", "/folders").then((a) => a.folders),
   flows: (folder?: string) =>
     call<{ flows: Flow[] }>("GET", `/flows${query({ folder })}`).then((a) => a.flows),
   runNow: (flow: string) =>
     call<{ run: string }>("POST", `/flows/${encodeURIComponent(flow)}/runs`).then((a) => a.run),
+  runs: (f: RunFilter) => call<{ total: number; runs: Run[] }>("GET", `/runs${query({ ...f })}`),
+  run: (id: string) => call<Run>("GET", `/runs/${encodeURIComponent(id)}`),
+  runLog: (id: string, after: number) =>
+    call<{ lines: LogLine[] }>("GET", `/runs/${encodeURIComponent(id)}/logs${query({ after })}`).then(
+      (a) => a.lines,
+    ),
+  cancel: (id: string) =>
+    call<{ state: string; cancel_requested?: boolean }>(
+      "POST",
+      `/runs/${encodeURIComponent(id)}/cancel`,
+    ),
 };

@@ -1,6 +1,8 @@
 import { Navigate, Route, Router } from "@solidjs/router";
 import type { ParentComponent } from "solid-js";
 import { Flows } from "./flows/Flows";
+import { RunDetail } from "./runs/RunDetail";
+import { Runs } from "./runs/Runs";
 import { Callback } from "./shell/Callback";
 import { Layout } from "./shell/Layout";
 import { Page } from "./shell/common";
@@ -17,6 +19,8 @@ export const App = () => (
     <Route path="/" component={Shell}>
       <Route path="/" component={() => <Navigate href="/flows" />} />
       <Route path="/flows" component={Flows} />
+      <Route path="/runs" component={Runs} />
+      <Route path="/runs/:id" component={RunDetail} />
       <Route path="*" component={NotFound} />
     </Route>
   </Router>

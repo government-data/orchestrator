@@ -1,0 +1,116 @@
+import { A, useSearchParams } from "@solidjs/router";
+import { createResource, For, onCleanup, Show } from "solid-js";
+import { api, RUN_STATES } from "../api";
+import { formatDateTime, t } from "../i18n";
+import { Page, Problem } from "../shell/common";
+import { Pager } from "../shell/Pager";
+import { dayStart, durationText, isOpen, pageSlice, runSeconds } from "./runs";
+import { StateBadge } from "./StateBadge";
+
+const SIZE = 50;
+
+type Params = { flow?: string; folder?: string; state?: string; from?: string; to?: string; page?: string };
+
+/** Every run, newest first, by flow, folder, state and days, a page at a
+ * time. The filters live in the URL, so going back keeps them. */
+export const Runs = () => {
+  const [params, setParams] = useSearchParams<Params>();
+  const [folders] = createResource(() => api.folders());
+  const page = () => Math.max(1, Number(params.page) || 1);
+  const filter = () => ({
+    flow: params.flow,
+    folder: params.folder,
+    state: params.state,
+    from: dayStart(params.from),
+    to: dayStart(params.to, true),
+    limit: SIZE,
+    offset: (page() - 1) * SIZE,
+  });
+  const [runs, { refetch }] = createResource(filter, (f) => api.runs(f));
+  // Queued and running runs change: the list follows them.
+  const timer = setInterval(() => {
+    if (runs.latest?.runs.some((r) => isOpen(r.state)) && !document.hidden) void refetch();
+  }, 10_000);
+  onCleanup(() => clearInterval(timer));
+  const set = (next: Partial<Params>) => setParams({ ...next, page: undefined }, { replace: true });
+  const slice = () => pageSlice(runs.latest?.total ?? 0, page(), SIZE, runs.latest?.runs.length ?? 0);
+
+  return (
+    <Page title={t("runs.title")} subtitle={t("runs.subtitle")}>
+      <Problem error={runs.error ?? folders.error} />
+      <div class="filters">
+        <label class="field">
+          {t("flows.folder")}
+          <select value={params.folder ?? ""} onChange={(e) => set({ folder: e.currentTarget.value || undefined })}>
+            <option value="">{t("flows.allFolders")}</option>
+            <For each={folders.latest ?? []}>{(f) => <option value={f.id}>{f.name}</option>}</For>
+          </select>
+        </label>
+        <label class="field">
+          {t("runs.state")}
+          <select value={params.state ?? ""} onChange={(e) => set({ state: e.currentTarget.value || undefined })}>
+            <option value="">{t("runs.allStates")}</option>
+            <For each={RUN_STATES}>{(s) => <option value={s}>{t(`runs.states.${s}`)}</option>}</For>
+          </select>
+        </label>
+        <label class="field">
+          {t("runs.from")}
+          <input type="date" value={params.from ?? ""} onChange={(e) => set({ from: e.currentTarget.value || undefined })} />
+        </label>
+        <label class="field">
+          {t("runs.to")}
+          <input type="date" value={params.to ?? ""} onChange={(e) => set({ to: e.currentTarget.value || undefined })} />
+        </label>
+        <Show when={params.flow}>
+          <button type="button" class="btn" onClick={() => set({ flow: undefined })}>
+            {t("runs.allFlows")}
+          </button>
+        </Show>
+      </div>
+      <div class="card table-wrap">
+        <table class="table">
+          <thead>
+            <tr>
+              <th>{t("runs.flow")}</th>
+              <th>{t("runs.state")}</th>
+              <th>{t("runs.trigger")}</th>
+              <th>{t("runs.queuedAt")}</th>
+              <th>{t("runs.duration")}</th>
+              <th>{t("runs.attempt")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <For
+              each={runs.latest?.runs ?? []}
+              fallback={
+                <tr>
+                  <td colSpan={6} class="muted">
+                    {runs.loading ? t("app.loading") : t("runs.none")}
+                  </td>
+                </tr>
+              }
+            >
+              {(run) => (
+                <tr>
+                  <td>
+                    <A class="link" href={`/runs/${run.id}`}>
+                      {run.flow_name}
+                    </A>
+                  </td>
+                  <td>
+                    <StateBadge state={run.state} />
+                  </td>
+                  <td>{t(`runs.triggers.${run.trigger}`, { defaultValue: run.trigger })}</td>
+                  <td>{formatDateTime(run.queued_at)}</td>
+                  <td>{durationText(runSeconds(run, Date.now()))}</td>
+                  <td>{run.attempt}</td>
+                </tr>
+              )}
+            </For>
+          </tbody>
+        </table>
+      </div>
+      <Pager slice={slice()} onPage={(p) => setParams({ page: String(p) })} />
+    </Page>
+  );
+};
