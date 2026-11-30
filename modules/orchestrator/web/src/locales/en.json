@@ -8,7 +8,8 @@
     "label": "Orchestrator",
     "flows": "Flows",
     "back": "← Quality Data",
-    "runs": "Runs"
+    "runs": "Runs",
+    "import": "Import"
   },
   "signIn": {
     "working": "Signing you in…",
@@ -103,6 +104,54 @@
       "runner_lost": "The runner stopped answering",
       "runner_isolated": "The runner lost the orchestrator",
       "low_disk": "The runner's disk was too full"
+    }
+  },
+  "import": {
+    "title": "Import",
+    "subtitle": "Load the flows already on a cluster: pick them, name them, confirm what the engine flagged.",
+    "machine": "Machine",
+    "engine": "Engine",
+    "line": "Line",
+    "show": "Show what it found",
+    "scan": "Ask for a new scan",
+    "scanAsked": "Asked: the runner reports what it finds at its next call to the orchestrator.",
+    "scanNever": "This runner reports nothing found: it cannot be asked.",
+    "artefact": "Found",
+    "folder": "Folder",
+    "name": "Name",
+    "kind": "Run kind",
+    "timeout": "Timeout (min)",
+    "flags": "Flagged",
+    "schedules": "Schedules",
+    "pick": "Import this one",
+    "none": "Nothing found that is not imported yet.",
+    "confirmFlags": "I reviewed what is flagged",
+    "unsupported": "No equivalent (not created)",
+    "send_one": "Import {{count}} flow",
+    "send_other": "Import {{count}} flows",
+    "tooMany": "At most {{max}} at once.",
+    "done_one": "{{count}} flow imported.",
+    "done_other": "{{count}} flows imported.",
+    "flagKinds": {
+      "code": "Code",
+      "path": "Path",
+      "missing": "Missing"
+    },
+    "problems": {
+      "folder": "Give it a folder (at most 120 characters).",
+      "name": "Give it a name (at most 200 characters).",
+      "kind": "Give it a run kind.",
+      "timeout": "Give it a timeout in minutes.",
+      "flags": "Confirm what is flagged."
+    },
+    "skipped": {
+      "not_found": "no longer found",
+      "flags_not_confirmed": "its flags changed: review them again",
+      "unknown_kind": "the engine has no such run kind",
+      "invalid": "a folder, name or timeout out of range",
+      "duplicate": "asked twice",
+      "already_imported": "already imported",
+      "name_taken": "that name is taken in the folder"
     }
   }
 }

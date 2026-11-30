@@ -6,6 +6,7 @@ import { LANGS, lang, setLang, t } from "../i18n";
 const NAV = [
   { path: "/flows", key: "nav.flows" },
   { path: "/runs", key: "nav.runs" },
+  { path: "/import", key: "nav.import" },
 ];
 
 export const Layout: ParentComponent = (props) => (

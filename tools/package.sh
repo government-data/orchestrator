@@ -7,7 +7,8 @@
 # writes MODULE-VERSION.tar.gz (in OUT_DIR, default dist/) with, at its root,
 # the module's folder (modules/MODULE): module.yaml, compose.yml and the
 # files they name or compose.yml mounts. The image's sources stay out: the
-# Dockerfile and the module's crates are built into its image, not shipped.
+# Dockerfile, the module's crates and its web are built into its image, not
+# shipped.
 #
 # The files are taken from the commit (HEAD), never the working tree, so
 # nothing local (.env, keys) can come in. Regular files and directories only,
@@ -46,7 +47,7 @@ mkdir -p "$out"
 stage="$(mktemp -d)"
 trap 'rm -rf -- "${stage:?}"' EXIT
 git archive --format=tar "HEAD:modules/$module" | tar -x -C "$stage"
-rm -rf -- "${stage:?}/Dockerfile" "${stage:?}/crates"
+rm -rf -- "${stage:?}/Dockerfile" "${stage:?}/crates" "${stage:?}/web"
 
 # The package's modes, not this machine's umask.
 chmod -R u=rwX,go=rX "$stage"

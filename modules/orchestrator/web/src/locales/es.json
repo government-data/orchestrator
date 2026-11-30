@@ -8,7 +8,8 @@
     "label": "Orquestador",
     "flows": "Flujos",
     "back": "← Quality Data",
-    "runs": "Ejecuciones"
+    "runs": "Ejecuciones",
+    "import": "Importar"
   },
   "signIn": {
     "working": "Iniciando sesión…",
@@ -103,6 +104,54 @@
       "runner_lost": "El ejecutor dejó de responder",
       "runner_isolated": "El ejecutor perdió el orquestador",
       "low_disk": "El disco del ejecutor estaba demasiado lleno"
+    }
+  },
+  "import": {
+    "title": "Importar",
+    "subtitle": "Cargue los flujos que ya están en un clúster: elíjalos, nómbrelos y confirme lo que el motor señaló.",
+    "machine": "Máquina",
+    "engine": "Motor",
+    "line": "Línea",
+    "show": "Ver lo encontrado",
+    "scan": "Pedir una nueva búsqueda",
+    "scanAsked": "Pedido: el ejecutor informa lo que encuentre en su próxima llamada al orquestador.",
+    "scanNever": "Este ejecutor no informa hallazgos: no se le puede pedir.",
+    "artefact": "Encontrado",
+    "folder": "Carpeta",
+    "name": "Nombre",
+    "kind": "Tipo de ejecución",
+    "timeout": "Tiempo máximo (min)",
+    "flags": "Señalado",
+    "schedules": "Programaciones",
+    "pick": "Importar este",
+    "none": "No se encontró nada sin importar.",
+    "confirmFlags": "Revisé lo señalado",
+    "unsupported": "Sin equivalente (no se crea)",
+    "send_one": "Importar {{count}} flujo",
+    "send_other": "Importar {{count}} flujos",
+    "tooMany": "Como máximo {{max}} a la vez.",
+    "done_one": "{{count}} flujo importado.",
+    "done_other": "{{count}} flujos importados.",
+    "flagKinds": {
+      "code": "Código",
+      "path": "Ruta",
+      "missing": "Falta"
+    },
+    "problems": {
+      "folder": "Asigne una carpeta (máximo 120 caracteres).",
+      "name": "Asigne un nombre (máximo 200 caracteres).",
+      "kind": "Asigne un tipo de ejecución.",
+      "timeout": "Asigne un tiempo máximo en minutos.",
+      "flags": "Confirme lo señalado."
+    },
+    "skipped": {
+      "not_found": "ya no se encuentra",
+      "flags_not_confirmed": "cambió lo señalado: revíselo de nuevo",
+      "unknown_kind": "el motor no tiene ese tipo de ejecución",
+      "invalid": "carpeta, nombre o tiempo fuera de rango",
+      "duplicate": "pedido dos veces",
+      "already_imported": "ya importado",
+      "name_taken": "ese nombre ya existe en la carpeta"
     }
   }
 }
