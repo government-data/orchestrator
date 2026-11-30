@@ -29,6 +29,6 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-git = [
   "https://github.com/government-data/core",
-  "https://github.com/government-data/quality-sdk",
-  "https://github.com/government-data/query-trino",
+  "https://github.com/government-data/sdk",
+  "https://github.com/government-data/trino",
 ]
