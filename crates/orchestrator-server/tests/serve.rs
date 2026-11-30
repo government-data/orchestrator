@@ -99,6 +99,7 @@ fn settings(db_port: u16, core: &str, listen: std::net::SocketAddr) -> Settings 
             .ssl_mode(PgSslMode::Disable),
         issuer: core.into(),
         people_client: "orchestrator".into(),
+        people_secret: "not-a-real-secret".into(),
         machine_client: MachineClient {
             id: "orchestrator-machine".into(),
             secret: "not-a-real-secret".into(),
@@ -107,6 +108,7 @@ fn settings(db_port: u16, core: &str, listen: std::net::SocketAddr) -> Settings 
         sealer: Sealer::from_file_content("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap(),
         listen,
         core_flow: None,
+        web_dir: std::env::temp_dir().join("qo-no-web"),
     }
 }
 

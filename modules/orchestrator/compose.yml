@@ -9,8 +9,8 @@
 # One service, `server` (the `orchestrator` binary of this module's image,
 # Dockerfile, by digest as IMAGE_ORCHESTRATOR): the engine port and the
 # core's drain and removal on the module's route of the internal entry
-# point, the people's API under /orchestrator on the web entry point, the
-# scheduler, the outbox and the metrics file. Traefik reaches it on
+# point, the people's API, sign-in and web under /orchestrator on the web
+# entry point, the scheduler, the outbox and the metrics file. Traefik reaches it on
 # data-quality-edge as orchestrator-server; PostgreSQL on data-quality-db.
 # It publishes no port: the machine header it reads is written by Traefik
 # only.
@@ -53,6 +53,9 @@ secrets:
     file: ${QD_SECRETS_DIR:?}/database-password
   oidc-machine-secret:
     file: ${QD_SECRETS_DIR:?}/oidc-machine-secret
+  # The people's client's secret: the web's sign-in trades codes with it.
+  oidc-people-secret:
+    file: ${QD_SECRETS_DIR:?}/oidc-people-secret
   db-ca:
     file: ${QD_DB_CA_FILE:?}
 
@@ -70,7 +73,7 @@ services:
       edge:
         aliases: [orchestrator-server]
       db: {}
-    secrets: [sealing-key, database-password, oidc-machine-secret, db-ca]
+    secrets: [sealing-key, database-password, oidc-machine-secret, oidc-people-secret, db-ca]
     environment:
       QD_DB_HOST: ${QD_DB_HOST:?}
       QD_DB_PORT: ${QD_DB_PORT:-5432}

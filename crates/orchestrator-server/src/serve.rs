@@ -8,7 +8,9 @@
 //!   route prefix `/modules/orchestrator` (quality-sdk decision 0002), so
 //!   they answer whether or not Traefik strips it;
 //! - the people's API under the web route (`/orchestrator/api/v1/…`),
-//!   which Traefik passes as is;
+//!   which Traefik passes as is, beside the web's sign-in
+//!   (`/orchestrator/auth/…`) and its built files (every other path of
+//!   the route, step 17);
 //!
 //! and beside them the scheduler (keeping and firing the core's schedules
 //! when that flow is set), the outbox sender, the watch of
@@ -28,10 +30,10 @@ use tokio::task::JoinSet;
 
 use crate::{
     chains_router, core_router, counted, people_router, router, send_outbox, watch_iam_changes,
-    CachedActions, Clock, CoreCaller, CoreEvents, CoreToken, EnginePort, Expected,
+    web_router, CachedActions, Clock, CoreCaller, CoreEvents, CoreToken, EnginePort, Expected,
     HttpCoreSchedules, HttpEffectiveActions, HttpEvents, HttpMachineList, HttpModuleList,
-    InternalCaller, JwksKeys, Metrics, OidcPeople, People, PeopleState, PortState, Scheduler,
-    Settings, SystemClock, TraefikMachine, ORCHESTRATOR_MODULE,
+    InternalCaller, JwksKeys, Metrics, OidcPeople, People, PeopleClient, PeopleState, PortState,
+    Scheduler, Settings, SystemClock, TraefikMachine, Web, WebFiles, ORCHESTRATOR_MODULE,
 };
 
 /// The web route people reach the orchestrator by (its manifest's
@@ -114,7 +116,23 @@ pub async fn serve(
         expected(&settings.issuer, ORCHESTRATOR_MODULE),
         SystemClock,
     );
-    let app = app(&port, Arc::new(engines), Arc::new(core), people, metrics);
+    let web = Web {
+        client: Arc::new(PeopleClient {
+            http: http.clone(),
+            issuer: settings.issuer.clone(),
+            id: settings.people_client.clone(),
+            secret: settings.people_secret.clone(),
+        }),
+        files: WebFiles::new(settings.web_dir.clone()),
+    };
+    let app = app(
+        &port,
+        Arc::new(engines),
+        Arc::new(core),
+        people,
+        web,
+        metrics,
+    );
 
     let mut loops = JoinSet::new();
     loops.spawn(ticks(scheduler, every.tick));
@@ -189,12 +207,13 @@ fn people(
 /// Every route on one router: the engine port (`engines` reads the
 /// machine and the engine module's token), the core's calls (the machine
 /// alone; a chain, `core` reads the core's machine and its own token) and
-/// the people's API, counted by route template.
+/// the web route, counted by route template.
 fn app<C: Clock + Clone>(
     port: &EnginePort<C>,
     engines: Arc<dyn crate::Authenticate>,
     core: Arc<dyn crate::Authenticate>,
     people: People,
+    web: Web,
     metrics: Arc<Metrics>,
 ) -> Router {
     let engine_state = Arc::new(PortState {
@@ -219,7 +238,7 @@ fn app<C: Clock + Clone>(
     let app = Router::new()
         .merge(internal.clone())
         .nest(INTERNAL_ROUTE, internal)
-        .nest(WEB_ROUTE, people);
+        .merge(web_router(people, web));
     counted(app, metrics)
 }
 

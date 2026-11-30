@@ -36,6 +36,8 @@ mod sealer;
 mod serve;
 mod settings;
 mod token;
+mod web;
+mod web_auth;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use core_api::{
@@ -75,6 +77,8 @@ pub use sealer::{NotOpened, Sealer};
 pub use serve::{serve, stop_signal, Every, INTERNAL_ROUTE, WEB_ROUTE};
 pub use settings::{machine_dir, machine_http, Settings};
 pub use token::{ed25519_keys, module_of, Expected, InternalCaller, JwksKeys, KeyList, Keys};
+pub use web::{web_files, web_router, Web, WebFiles};
+pub use web_auth::{auth_router, PeopleClient, CALLBACK_PATH};
 
 /// Installs the JSON technical logs on stdout (the core's `logging`): run
 /// ids, never parameters, values or SQL.
