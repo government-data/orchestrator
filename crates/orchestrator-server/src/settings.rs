@@ -4,18 +4,19 @@
 //! | Setting | From |
 //! | --- | --- |
 //! | the database | `QD_DB_HOST`, `QD_DB_PORT` (5432), `QD_DB_USER`, `QD_DB_NAME`, `QD_DB_CA_FILE`, `QD_DB_SSLMODE` (`verify-full`), the password in `QD_DB_PASSWORD_FILE` (`/run/secrets/database-password`) |
-//! | the provider | `QD_OIDC_ISSUER`; people's client `QD_OIDC_PEOPLE_CLIENT_ID` |
+//! | the provider | `QD_OIDC_ISSUER`; people's client `QD_OIDC_PEOPLE_CLIENT_ID`, its secret in `QD_OIDC_PEOPLE_SECRET_FILE` (`/run/secrets/oidc-people-secret`) |
 //! | the machine client | `QD_OIDC_MACHINE_CLIENT_ID`, its secret in `QD_OIDC_MACHINE_SECRET_FILE` (`/run/secrets/oidc-machine-secret`) |
 //! | the core | `CORE_URL`: its API on the internal entry point, `https://<internal name>/api` |
 //! | the machine's certificate | `QD_MACHINE_DIR` (`/run/qd-node`): `ca.crt`, `machine.pem` |
 //! | the sealing key | `QD_SEALING_KEY_FILE` (`/run/secrets/sealing-key`) |
 //! | where it listens | `ORCHESTRATOR_LISTEN` (`0.0.0.0:8080`) |
+//! | the built web | `ORCHESTRATOR_WEB_DIR` (`/usr/share/orchestrator/web`) |
 //! | the flow the core's chains run on | `ORCHESTRATOR_CORE_FLOW` (a flow's id, written as the core's flow at start; unset: the one the core made at `/internal/core-flow`, if any) |
 //!
 //! No secret is kept in a `Debug` or an error.
 
 use std::net::SocketAddr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use orchestrator_postgres::{PgConnectOptions, PgSslMode};
 
@@ -28,6 +29,8 @@ pub struct Settings {
     pub issuer: String,
     /// The people's client id: a person's token names it.
     pub people_client: String,
+    /// The people's client's secret: the web's sign-in trades codes with it.
+    pub people_secret: String,
     pub machine_client: MachineClient,
     /// The core's API on its internal entry point.
     pub core_base: String,
@@ -35,6 +38,8 @@ pub struct Settings {
     pub listen: SocketAddr,
     /// The flow the core's schedules fire on and its chains start on.
     pub core_flow: Option<String>,
+    /// The folder of the built web.
+    pub web_dir: PathBuf,
 }
 
 impl std::fmt::Debug for Settings {
@@ -44,6 +49,7 @@ impl std::fmt::Debug for Settings {
             .field("core_base", &self.core_base)
             .field("listen", &self.listen)
             .field("core_flow", &self.core_flow)
+            .field("web_dir", &self.web_dir)
             .finish_non_exhaustive()
     }
 }
@@ -106,6 +112,10 @@ impl Settings {
             database,
             issuer: setting("QD_OIDC_ISSUER")?,
             people_client: setting("QD_OIDC_PEOPLE_CLIENT_ID")?,
+            people_secret: secret_file(
+                "QD_OIDC_PEOPLE_SECRET_FILE",
+                "/run/secrets/oidc-people-secret",
+            )?,
             machine_client: MachineClient {
                 id: setting("QD_OIDC_MACHINE_CLIENT_ID")?,
                 secret: secret_file(
@@ -119,6 +129,7 @@ impl Settings {
                 .parse()
                 .map_err(|_| "ORCHESTRATOR_LISTEN: an address and port".to_string())?,
             core_flow: core_flow()?,
+            web_dir: setting_or("ORCHESTRATOR_WEB_DIR", "/usr/share/orchestrator/web").into(),
         })
     }
 }
@@ -177,6 +188,10 @@ mod tests {
             ("QD_DB_PASSWORD_FILE", file("db", "db-password-1\n")),
             ("QD_OIDC_ISSUER", "https://qd.example/api".into()),
             ("QD_OIDC_PEOPLE_CLIENT_ID", "orchestrator".into()),
+            (
+                "QD_OIDC_PEOPLE_SECRET_FILE",
+                file("people", "people-secret-1"),
+            ),
             ("QD_OIDC_MACHINE_CLIENT_ID", "orchestrator-machine".into()),
             (
                 "QD_OIDC_MACHINE_SECRET_FILE",
@@ -191,6 +206,7 @@ mod tests {
         let s = Settings::from_env().unwrap();
         assert_eq!(s.listen.port(), 8080);
         assert_eq!(s.machine_client.secret, "machine-secret-1");
+        assert_eq!(s.people_secret, "people-secret-1");
         assert_eq!(s.database.get_host(), "postgres");
         let shown = format!("{s:?} {:?}", s.machine_client);
         assert!(
