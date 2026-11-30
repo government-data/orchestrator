@@ -5,14 +5,22 @@
 # `engine-trino-v` + this version. Trino's release is `trino-cluster`'s
 # version, which query-trino's workers require exactly.
 name: engine-trino
-version: 0.1.3
+version: 0.1.4
 
 provides:
   capabilities:
     # Trino's client protocol for BI and other consumers (core decision 0089).
+    # A consumer's machine client gets the audience the coordinator requires
+    # (trino/etc/config.properties), and its .env the coordinator's address:
+    # {core} is the master's machine name, whose trino.<name> the core's
+    # Traefik passes through to the coordinator (quality-sdk decision 0009,
+    # amended 2026-11-30; needs agent 0.21.3).
     - name: sql-query
       version: 1
       protocols: [trino-client-protocol, mtls-internal]
+      properties:
+        token-audience: trino
+        endpoint: "https://trino.{core}"
     # The coordinator workers join: its version is the Trino release.
     - name: trino-cluster
       version: 484
