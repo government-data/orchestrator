@@ -26,7 +26,10 @@
 # /internal/core-flow, kept in the database).
 #
 # The master's name resolves to the host (host-gateway), where the core's
-# Traefik passes it on 443 by SNI.
+# Traefik passes it on 443 by SNI. So does QD_OIDC_HOST, the issuer's host
+# the agent writes beside QD_OIDC_ISSUER (agent 0.21.2): the issuer is
+# reached through the host's Traefik, not through public DNS, which may not
+# route back to the machine.
 name: orchestrator
 
 networks:
@@ -81,7 +84,7 @@ services:
       CORE_URL: ${QD_CORE_URL:?}
       ORCHESTRATOR_CORE_FLOW: ${ORCHESTRATOR_CORE_FLOW:-}
       QD_METRICS_DIR: /run/qd-metrics
-    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]
+    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
       - metrics:/run/qd-metrics

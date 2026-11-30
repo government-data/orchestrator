@@ -46,7 +46,10 @@
 # Names (ruling 91): the master's own names are this file's: its machine
 # name resolves to the host (host-gateway), where the core's Traefik passes
 # it on 443 by SNI; trino.<name> is the coordinator itself (loopback there,
-# a network alias for the others). Every other machine's names (the lake,
+# a network alias for the others). QD_OIDC_HOST, the issuer's host the
+# agent writes beside QD_OIDC_ISSUER (agent 0.21.2), resolves to the host
+# too, on every service that calls the issuer: public DNS may not route
+# back to the machine. Every other machine's names (the lake,
 # the workers) come from hosts.yml, a compose override the update agent
 # writes beside .env from the core's list of machines and adds after this
 # file (`--file compose.yml --file ../hosts.yml`): an `extra_hosts` entry
@@ -109,6 +112,7 @@ services:
     extra_hosts:
       - "trino.${QD_CORE_NAME:?}:127.0.0.1"
       - "${QD_CORE_NAME:?}:host-gateway"
+      - "${QD_OIDC_HOST:?}:host-gateway"
     volumes:
       - ./trino:/etc/trino-module:ro
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
@@ -161,7 +165,7 @@ services:
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       RULES_LISTEN: 0.0.0.0:8070
-    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]
+    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
 
@@ -185,6 +189,6 @@ services:
       TRINO_VERSION: "484"
       TRINO_TIER: ${TRINO_TIER:-s}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
-    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway"]
+    extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
