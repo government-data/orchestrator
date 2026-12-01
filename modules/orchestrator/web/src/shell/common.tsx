@@ -1,20 +1,36 @@
+import { A } from "@solidjs/router";
 import { Show, type JSX, type ParentComponent } from "solid-js";
 import { ApiError } from "../api";
 import { t } from "../i18n";
+import { Icon } from "./icons";
 
-/** A screen's head and body, as the core's feature pages. */
-export const Page: ParentComponent<{ title: string; subtitle?: string; actions?: JSX.Element }> = (
-  props,
-) => (
+/** A screen's head and body, as the previous orchestrator web's: an optional way
+ * back above the title, the actions at the head's right. */
+export const Page: ParentComponent<{
+  title: string;
+  subtitle?: string;
+  actions?: JSX.Element;
+  back?: { href: string; label: string };
+}> = (props) => (
   <section>
+    <Show when={props.back}>
+      {(b) => (
+        <A class="back" href={b().href}>
+          <Icon name="back" size={14} />
+          {b().label}
+        </A>
+      )}
+    </Show>
     <header class="feature__header">
-      <div style={{ flex: 1 }}>
+      <div class="feature__text">
         <h1 class="feature__title">{props.title}</h1>
         <Show when={props.subtitle}>
           <p class="feature__subtitle">{props.subtitle}</p>
         </Show>
       </div>
-      {props.actions}
+      <Show when={props.actions}>
+        <div class="feature__actions">{props.actions}</div>
+      </Show>
     </header>
     {props.children}
   </section>

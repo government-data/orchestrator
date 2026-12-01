@@ -30,6 +30,9 @@
     "folder": "Carpeta",
     "allFolders": "Todas las carpetas",
     "search": "Buscar",
+    "searchHint": "Buscar por nombre, carpeta o motor…",
+    "count_one": "{{count}} flujo",
+    "count_other": "{{count}} flujos",
     "name": "Nombre",
     "engine": "Motor",
     "kind": "Tipo",
@@ -65,6 +68,8 @@
     "queuedAt": "En cola desde",
     "duration": "Duración",
     "attempt": "Intento",
+    "count_one": "{{count}} ejecución",
+    "count_other": "{{count}} ejecuciones",
     "none": "No hay ejecuciones.",
     "states": {
       "queued": "En cola",

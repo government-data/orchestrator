@@ -36,7 +36,7 @@ export const FoundTable = (props: {
             each={props.found}
             fallback={
               <tr>
-                <td colSpan={8} class="muted">
+                <td colSpan={8} class="empty">
                   {t("import.none")}
                 </td>
               </tr>
@@ -56,7 +56,7 @@ export const FoundTable = (props: {
                   <div class="mono">{a.path}</div>
                   <div class="muted">{formatBytes(a.size_bytes)}</div>
                   <Show when={props.choices[i()].picked && problem(props.choices[i()])}>
-                    {(p) => <div class="log__err">{t(`import.problems.${p()}`)}</div>}
+                    {(p) => <div class="problem">{t(`import.problems.${p()}`)}</div>}
                   </Show>
                 </td>
                 <td class="field">{text(i(), "folder")}</td>
@@ -83,7 +83,7 @@ export const FoundTable = (props: {
                         )}
                       </For>
                     </ul>
-                    <label>
+                    <label class="check">
                       <input
                         type="checkbox"
                         checked={props.choices[i()].flagsConfirmed}

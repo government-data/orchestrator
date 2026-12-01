@@ -3,6 +3,8 @@ import { App } from "./App";
 import { isLang, lang, setLang } from "./i18n";
 import "./shell/theme.css";
 import "./shell/app.css";
+import "./shell/parts.css";
+import "./runs/log.css";
 
 // The theme the person chose in the core (the same origin keeps it).
 function followTheme(theme: string | null) {

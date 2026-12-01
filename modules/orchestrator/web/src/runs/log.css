@@ -1,0 +1,60 @@
+/* A run's log, as the previous orchestrator web's: a dark panel in
+   both themes, a line per row with its time, its stream and its text. */
+
+.log {
+  background: var(--color-log-bg);
+  color: var(--color-log-fg);
+  font-family: var(--font-mono);
+  font-size: 0.8rem;
+  line-height: 1.5;
+  margin: 0;
+  padding: var(--space-2) 0;
+  border-radius: var(--radius);
+  max-height: 65vh;
+  overflow: auto;
+}
+
+.log__empty {
+  padding: var(--space-3) var(--space-4);
+  color: #8b95a5;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: 4.6rem 4.4rem 1fr;
+  gap: var(--space-2);
+  padding: 1px var(--space-3);
+  border-left: 3px solid transparent;
+}
+
+.log-line:hover {
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.log-line__time {
+  color: #6c778a;
+}
+
+.log-line__stream {
+  font-weight: 600;
+  font-size: 0.72rem;
+  letter-spacing: 0.03em;
+  color: #74c0fc;
+  align-self: center;
+}
+
+.log-line__text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  min-width: 0;
+}
+
+.log-line--err {
+  border-left-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.08);
+}
+
+.log-line--err .log-line__stream,
+.log-line--err .log-line__text {
+  color: #ffa8a8;
+}

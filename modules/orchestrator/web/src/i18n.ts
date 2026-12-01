@@ -96,6 +96,20 @@ export function formatDateTime(value: string | null | undefined): string {
     : new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "medium" }).format(d);
 }
 
+/** The time of day alone (a log line's), 24 hours; empty for none. */
+export function formatTime(value: string | null | undefined): string {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime())
+    ? ""
+    : new Intl.DateTimeFormat(locale(), {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+        hourCycle: "h23",
+      }).format(d);
+}
+
 /** A dictionary's keys, flattened (`runs.title`), for the tests. */
 export function flatKeys(messages: Messages, prefix = ""): string[] {
   return Object.entries(messages).flatMap(([k, v]) =>

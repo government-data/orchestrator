@@ -30,6 +30,9 @@
     "folder": "Folder",
     "allFolders": "All folders",
     "search": "Search",
+    "searchHint": "Search by name, folder or engine…",
+    "count_one": "{{count}} flow",
+    "count_other": "{{count}} flows",
     "name": "Name",
     "engine": "Engine",
     "kind": "Kind",
@@ -65,6 +68,8 @@
     "queuedAt": "Queued",
     "duration": "Duration",
     "attempt": "Attempt",
+    "count_one": "{{count}} run",
+    "count_other": "{{count}} runs",
     "none": "No runs.",
     "states": {
       "queued": "Queued",
