@@ -51,6 +51,9 @@ menu:
   path:
     en: /orchestrator/
     es: /orchestrator/
+  # A file of this package, drawn by the core's menu (lucide, see
+  # icon-LICENSE.txt).
+  icon: icon.svg
   requires: orchestrator:ViewFlows
 
 # A person calls with an access token of the people's client (EdDSA); what
