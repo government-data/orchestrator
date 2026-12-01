@@ -224,6 +224,18 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
             "{user} on {catalog}.{schema}"
         );
     }
+    // Its prepare creates those two schemas, and only those.
+    assert_eq!(
+        doc["schemas"],
+        json!([
+            {"user": "qd-admin", "owner": true},
+            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_bronze",
+             "owner": true},
+            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_silver",
+             "owner": true},
+            {"owner": false}
+        ])
+    );
 }
 
 #[test]
