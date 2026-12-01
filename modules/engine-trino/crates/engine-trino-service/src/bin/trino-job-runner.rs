@@ -1,5 +1,8 @@
 //! engine-trino's job runner: claims runs of the engine `trino` from the
 //! orchestrator and runs the core's signed bundles on the coordinator.
+//! It calls the engine port with the machine's certificate and, whenever
+//! it can get one, the module's machine token for the orchestrator's
+//! audience, so the orchestrator records the module that owns the line.
 //!
 //! Settings: `ORCHESTRATOR_URL` (its route on the `internal` entry point),
 //! `CORE_URL`, `TRINO_URL` (`https://trino.<master's name>`), `TRINO_VERSION`
@@ -14,6 +17,7 @@
 //! `engine-trino.prom` goes, `off` for none).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 use engine_runner::{metrics_file, Engine, HttpOrchestrator, Runner, RunnerMetrics};
@@ -38,8 +42,9 @@ async fn run() -> Result<(), String> {
         .parse()
         .map_err(|_| "RUNNER_CONCURRENCY: a number".to_string())?;
     let pools = pools(&setting_or("TRINO_TIER", "s"))?;
+    let core = core_from_env(client.clone())?;
     let engine = TrinoEngine::new(
-        core_from_env(client.clone())?,
+        core.clone(),
         ClientTrino(TrinoClient::new(&setting("TRINO_URL")?, Some(&ca))?),
         &setting("TRINO_VERSION")?,
         concurrency,
@@ -49,7 +54,8 @@ async fn run() -> Result<(), String> {
     if let Some(file) = metrics_file("engine-trino", registry) {
         file.spawn();
     }
-    let orchestrator = HttpOrchestrator::new(client, &setting("ORCHESTRATOR_URL")?);
+    let orchestrator =
+        HttpOrchestrator::new(client, &setting("ORCHESTRATOR_URL")?).with_token(Arc::new(core));
     let name = setting_or("RUNNER_NAME", &setting_or("HOSTNAME", "runner"));
     let runner = Runner::new(
         engine,

@@ -19,12 +19,11 @@
 //!
 //! The provider's keys are its JWKS (`<issuer>/oauth/jwks`).
 
-use std::collections::BTreeMap;
-use std::path::Path;
-
 use async_trait::async_trait;
+use engine_runner::PortToken;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
 use tokio::sync::Mutex;
 use trino_client::TrinoClient;
 use trino_runner::{
@@ -32,26 +31,11 @@ use trino_runner::{
     SignedBundle, Trino, TrinoFailure, TrinoUser,
 };
 
+mod env;
 pub mod guard;
 pub mod rules;
 
-/// An HTTP client that presents the machine's certificate (`machine.pem`:
-/// certificate then key) and trusts the installation's CA (`ca.crt`), both
-/// in the node agent's directory.
-pub fn machine_client(dir: &Path) -> Result<reqwest::Client, String> {
-    let read = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e}"));
-    let identity = reqwest::Identity::from_pem(&read("machine.pem")?)
-        .map_err(|_| "machine.pem: not a certificate and key".to_string())?;
-    let ca = reqwest::Certificate::from_pem(&read("ca.crt")?)
-        .map_err(|_| "ca.crt: not a certificate".to_string())?;
-    reqwest::Client::builder()
-        .use_rustls_tls()
-        .identity(identity)
-        .add_root_certificate(ca)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())
-}
+pub use env::{core_from_env, machine_client, machine_client_credentials, setting, setting_or};
 
 /// The module's OIDC machine client (decision 0009): its id and secret.
 #[derive(Clone)]
@@ -73,6 +57,9 @@ impl std::fmt::Debug for MachineClient {
 pub const JOBS_AUDIENCE: &str = "core";
 /// The audience of the core's job grants route, the same (ruling 97).
 pub const GRANTS_AUDIENCE: &str = JOBS_AUDIENCE;
+/// The audience of the engine port: the `token-audience` the orchestrator
+/// declares for the capability `orchestration`.
+pub const ORCHESTRATION_AUDIENCE: &str = "orchestrator";
 
 /// The core's routes for the job runner and the rules service.
 #[derive(Debug, Clone)]
@@ -211,6 +198,22 @@ impl HttpCore {
             .call(GRANTS_AUDIENCE, "/internal/quality/v1/job-grants", None)
             .await?;
         serde_json::from_value(v["grants"].clone()).map_err(|_| CoreError("grants: shape".into()))
+    }
+}
+
+/// The module's machine token for the engine port, from the same machine
+/// client and provider as the core's calls. A token that cannot be had is
+/// none: the engine port then takes the machine's certificate alone.
+#[async_trait]
+impl PortToken for HttpCore {
+    async fn token(&self) -> Option<String> {
+        match self.machine_token(ORCHESTRATION_AUDIENCE).await {
+            Ok(token) => Some(token),
+            Err(e) => {
+                tracing::debug!(error = %e.0, "no machine token for the engine port");
+                None
+            }
+        }
     }
 }
 
@@ -392,40 +395,4 @@ impl Trino for ClientTrino {
     async fn ended(&self, token: &str, id: &str) -> Result<bool, TrinoFailure> {
         self.0.query_ended(token, id).await.map_err(|e| failure(&e))
     }
-}
-
-/// A setting from the environment, or why the service cannot start.
-pub fn setting(name: &str) -> Result<String, String> {
-    std::env::var(name).map_err(|_| format!("{name} is not set"))
-}
-
-/// A setting, or its default.
-#[must_use]
-pub fn setting_or(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_string())
-}
-
-/// The module's machine client from the agent's environment and secret
-/// file (`QD_OIDC_MACHINE_CLIENT_ID`, `/run/secrets/oidc-machine-secret`).
-pub fn machine_client_credentials() -> Result<MachineClient, String> {
-    let file = setting_or(
-        "QD_OIDC_MACHINE_SECRET_FILE",
-        "/run/secrets/oidc-machine-secret",
-    );
-    let secret = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
-    Ok(MachineClient {
-        id: setting("QD_OIDC_MACHINE_CLIENT_ID")?,
-        secret: secret.trim().to_string(),
-    })
-}
-
-/// The core from the environment: `CORE_URL`, `QD_OIDC_ISSUER` and the
-/// machine client, over `http`.
-pub fn core_from_env(http: reqwest::Client) -> Result<HttpCore, String> {
-    Ok(HttpCore::new(
-        http,
-        &setting("CORE_URL")?,
-        &setting("QD_OIDC_ISSUER")?,
-        machine_client_credentials()?,
-    ))
 }
