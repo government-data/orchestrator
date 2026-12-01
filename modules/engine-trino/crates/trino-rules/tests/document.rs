@@ -132,7 +132,7 @@ fn a_grant_that_could_change_a_rule_is_left_out() {
         {"subject": "job_rules_lo.ans", "namespace": "quality_gold", "tables": ["*"],
          "privileges": ["DELETE"]},
         {"subject": "jobx_rules_loans", "namespace": "a", "tables": ["*"], "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "quality_gold", "tables": ["*"], "privileges": ["INSERT"]},
         {"subject": "job_rules_loans", "namespace": "quality_gold", "tables": ["t.*"],
          "privileges": ["SELECT"]},
@@ -255,4 +255,64 @@ fn a_console_or_lookup_run_user_is_taken_only_by_its_run_name() {
     assert!(on(format!("job_console_{run}"), "quality_gold"));
     assert!(on(format!("job_lookup_{run}"), "quality_gold"));
     assert!(!doc.to_string().contains("job_console_loans"));
+}
+
+/// Core decision 0089's amendment (2026-12-01): a person reads the silver
+/// schemas the core grants, through the read-only `gold` catalog, and
+/// never bronze, a source, another catalog or a write.
+#[test]
+fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
+    let g = grants(json!([
+        {"subject": ANA, "namespace": "quality_gold", "tables": ["v_run_summary"],
+         "privileges": ["SELECT"], "rows": {"column": "dataset", "in": ["loans"]}},
+        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"], "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&g, &[]);
+    assert!(invalid.is_empty());
+    let t = tables(&doc);
+    let silver = t
+        .iter()
+        .find(|r| r["user"] == ANA && r["schema"] == "loans_silver")
+        .expect("a silver rule");
+    assert_eq!(
+        silver,
+        &json!({"user": ANA, "catalog": "gold", "schema": "loans_silver", "table": ".*",
+            "privileges": ["SELECT"]})
+    );
+    let gold = t
+        .iter()
+        .find(|r| r["user"] == ANA && r["schema"] == "quality_gold")
+        .expect("a gold rule");
+    assert_eq!(gold["filter"], "dataset IN ('loans')");
+    let dollar = position(&t, "person-[0-9a-f-]{36}|bi-superset", ".*[$].*");
+    assert!(
+        dollar < position(&t, ANA, ".*"),
+        "no $ table of silver either"
+    );
+    let catalogs = doc["catalogs"].as_array().unwrap();
+    let ana: Vec<&Value> = catalogs.iter().filter(|r| r["user"] == ANA).collect();
+    assert_eq!(
+        ana,
+        [&json!({"user": ANA, "catalog": "gold", "allow": "read-only"})]
+    );
+
+    let refused = grants(json!([
+        {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "_silver", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "lake.loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "lake_maint.loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "src_crm.*", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "src_crm.dbo", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"],
+         "privileges": ["SELECT", "INSERT"]},
+        {"subject": ANA, "namespace": "quality_scratch", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&refused, &[]);
+    assert_eq!(invalid.len(), 8);
+    assert!(!tables(&doc).iter().any(|r| r["user"] == ANA));
+    let catalogs = doc["catalogs"].as_array().unwrap();
+    assert!(!catalogs.iter().any(|r| r["user"] == ANA));
 }
