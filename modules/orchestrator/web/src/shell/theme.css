@@ -56,6 +56,14 @@
   --color-success: var(--green-600);
   --color-success-soft: var(--green-500-a);
   --color-muted-soft: rgba(107, 118, 134, 0.16);
+  /* The orchestrator's own (the previous orchestrator web's): a refusal,
+     a warning and the run log's dark panel. */
+  --color-danger: #c92a2a;
+  --color-danger-soft: rgba(201, 42, 42, 0.12);
+  --color-warn: #b25e09;
+  --color-warn-soft: rgba(230, 119, 0, 0.14);
+  --color-log-bg: #10141c;
+  --color-log-fg: #d6dde6;
   --shadow: 0 1px 2px rgba(16, 20, 28, 0.06), 0 4px 16px rgba(16, 20, 28, 0.05);
   --scrim: rgba(16, 20, 28, 0.45);
   /* Charts: one series takes the accent; status colors are never a series. */
@@ -89,6 +97,11 @@
     --color-muted: #9099a8;
     --color-accent-soft: rgba(91, 130, 234, 0.2);
     --color-muted-soft: rgba(144, 153, 168, 0.18);
+    --color-danger: #ff8787;
+    --color-danger-soft: rgba(255, 135, 135, 0.16);
+    --color-warn: #ffc078;
+    --color-warn-soft: rgba(255, 192, 120, 0.16);
+    --color-log-bg: #07090d;
     --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px rgba(0, 0, 0, 0.35);
     --scrim: rgba(0, 0, 0, 0.6);
     --color-accent: var(--blue-300);
@@ -112,6 +125,11 @@
   --color-muted: #9099a8;
   --color-accent-soft: rgba(91, 130, 234, 0.2);
   --color-muted-soft: rgba(144, 153, 168, 0.18);
+  --color-danger: #ff8787;
+  --color-danger-soft: rgba(255, 135, 135, 0.16);
+  --color-warn: #ffc078;
+  --color-warn-soft: rgba(255, 192, 120, 0.16);
+  --color-log-bg: #07090d;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 4px 20px rgba(0, 0, 0, 0.35);
   --scrim: rgba(0, 0, 0, 0.6);
   --color-accent: var(--blue-300);
