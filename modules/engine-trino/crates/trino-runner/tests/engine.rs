@@ -240,7 +240,7 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         ),
         ("trino", "-", "484")
     );
-    assert_eq!(d.kinds.len(), 17);
+    assert_eq!(d.kinds.len(), 18);
     for kind in [
         "prepare",
         "rule_test",
@@ -248,6 +248,7 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         "tables",
         "query",
         "entity_key",
+        "install",
     ] {
         assert!(d.kinds.iter().any(|k| k.name == kind), "{kind}");
     }
