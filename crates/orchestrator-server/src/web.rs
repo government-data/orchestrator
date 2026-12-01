@@ -24,10 +24,11 @@ use crate::people_http::error;
 use crate::{auth_router, PeopleClient};
 
 /// The page's policy: its own scripts and styles, calls to its own origin
-/// only, never framed.
+/// only, framed by its own origin alone (the core's shell opens every
+/// module's page in its frame, `/apps/<id>`, on the same domain).
 const CSP: &str = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; \
 img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; \
-frame-ancestors 'none'; form-action 'self'";
+frame-ancestors 'self'; form-action 'self'";
 
 /// Where the built web is.
 #[derive(Debug, Clone)]

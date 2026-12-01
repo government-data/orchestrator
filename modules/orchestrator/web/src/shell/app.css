@@ -360,3 +360,10 @@ body {
   padding: 0;
   list-style: none;
 }
+
+/* Framed in the core's shell (main.tsx): its bar has the way back and the
+   language. */
+:root[data-framed] .sidebar__back,
+:root[data-framed] .lang-switch {
+  display: none;
+}

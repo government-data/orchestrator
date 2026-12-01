@@ -74,7 +74,7 @@ async fn every_screens_path_gets_the_page_and_files_are_served() {
         assert!(headers[header::CONTENT_SECURITY_POLICY]
             .to_str()
             .unwrap()
-            .contains("frame-ancestors 'none'"));
+            .contains("frame-ancestors 'self'"));
     }
     let (status, headers, body) = get_path(&app, "/orchestrator/assets/app-1a2b.js").await;
     assert_eq!(status, StatusCode::OK);
