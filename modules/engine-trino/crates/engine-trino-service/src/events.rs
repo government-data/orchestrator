@@ -9,14 +9,21 @@
 //! The listener sends asynchronously, so nothing here can fail a query. A
 //! report the core does not take is answered 503 and the listener sends
 //! the event again; the core keeps one row per query and dataset.
+//!
+//! Only the coordinator may post: it sends `Authorization: Bearer <secret>`
+//! with the module's generated `trino-events-secret`, a file only the
+//! coordinator and this service get (compose.yml). Any other request is
+//! answered 401 and nothing of it is read. The coordinator's machine
+//! certificate cannot tell it apart: the runner and every module on the
+//! master mount the same one.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use axum::body::Bytes;
-use axum::extract::{DefaultBodyLimit, State};
-use axum::http::StatusCode;
+use axum::body::Body;
+use axum::extract::State;
+use axum::http::{header, HeaderMap, StatusCode};
 use axum::routing::post;
 use axum::Router;
 use serde_json::{json, Value};
@@ -46,15 +53,80 @@ impl SilverReports for HttpCore {
     }
 }
 
-/// `POST /events`, for the coordinator's HTTP event listener.
-pub fn router<R: SilverReports>(core: R) -> Router {
-    Router::new()
-        .route("/events", post(event::<R>))
-        .layer(DefaultBodyLimit::max(MAX_EVENT))
-        .with_state(Arc::new(core))
+/// The shortest secret the service takes: the agent writes 32 random bytes
+/// as base64url (43 characters).
+const MIN_SECRET: usize = 32;
+
+/// The coordinator's secret for `POST /events`; it never prints.
+pub struct EventsSecret(Vec<u8>);
+
+impl EventsSecret {
+    /// The secret from its file's first line, or why it cannot be used.
+    pub fn new(text: &str) -> Result<Self, String> {
+        let secret = text.lines().next().unwrap_or_default().trim();
+        if secret.len() < MIN_SECRET {
+            return Err(format!(
+                "the events secret has fewer than {MIN_SECRET} characters"
+            ));
+        }
+        Ok(Self(secret.as_bytes().to_vec()))
+    }
+
+    /// Whether `headers` carry `Authorization: Bearer <this secret>`,
+    /// compared in constant time (their SHA-256, so the length does not
+    /// show either).
+    fn admits(&self, headers: &HeaderMap) -> bool {
+        let Some(given) = headers
+            .get(header::AUTHORIZATION)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.trim().strip_prefix("Bearer "))
+        else {
+            return false;
+        };
+        let (a, b) = (
+            Sha256::digest(given.trim().as_bytes()),
+            Sha256::digest(&self.0),
+        );
+        a.iter()
+            .zip(b.iter())
+            .fold(0u8, |acc, (x, y)| acc | (x ^ y))
+            == 0
+    }
 }
 
-async fn event<R: SilverReports>(State(core): State<Arc<R>>, body: Bytes) -> StatusCode {
+impl std::fmt::Debug for EventsSecret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("EventsSecret([secret])")
+    }
+}
+
+struct Events<R> {
+    core: R,
+    secret: EventsSecret,
+}
+
+/// `POST /events`, for the coordinator's HTTP event listener, which must
+/// present `secret`.
+pub fn router<R: SilverReports>(core: R, secret: EventsSecret) -> Router {
+    Router::new()
+        .route("/events", post(event::<R>))
+        .with_state(Arc::new(Events { core, secret }))
+}
+
+async fn event<R: SilverReports>(
+    State(events): State<Arc<Events<R>>>,
+    headers: HeaderMap,
+    body: Body,
+) -> StatusCode {
+    if !events.secret.admits(&headers) {
+        tracing::warn!("a query event without the coordinator's secret was refused");
+        return StatusCode::UNAUTHORIZED;
+    }
+    let Ok(body) = axum::body::to_bytes(body, MAX_EVENT).await else {
+        tracing::warn!("a query event larger than the limit was dropped");
+        return StatusCode::PAYLOAD_TOO_LARGE;
+    };
+    let core = &events.core;
     let Ok(event) = serde_json::from_slice::<Value>(&body) else {
         tracing::warn!("a query event that is not JSON was dropped");
         return StatusCode::OK;

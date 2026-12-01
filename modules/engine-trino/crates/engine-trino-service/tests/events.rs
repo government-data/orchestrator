@@ -2,14 +2,15 @@
 //! that read silver is reported to the core with its statement's digest,
 //! never its text; a job's or Superset's query, or one on gold only, is
 //! dropped; a report the core does not take is a 503, so the listener
-//! sends the event again. Synthetic names only.
+//! sends the event again; only a request with the coordinator's secret is
+//! read. Synthetic names and secrets only.
 
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use engine_trino_service::events::{router, silver_report, SilverReports};
+use engine_trino_service::events::{router, silver_report, EventsSecret, SilverReports};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -113,17 +114,72 @@ impl SilverReports for FakeCore {
     }
 }
 
-async fn post(core: FakeCore, body: String) -> StatusCode {
-    router(core)
-        .oneshot(
-            Request::post("/events")
-                .header("content-type", "application/json")
-                .body(Body::from(body))
-                .unwrap(),
-        )
+/// A synthetic secret, as the agent writes one (43 characters).
+const SECRET: &str = "c3ludGhldGljLXRlc3Qtc2VjcmV0LW5vdC1yZWFsLTA";
+
+fn secret() -> EventsSecret {
+    EventsSecret::new(&format!("{SECRET}\n")).unwrap()
+}
+
+async fn send(core: FakeCore, authorization: Option<&str>, body: String) -> StatusCode {
+    let mut request = Request::post("/events").header("content-type", "application/json");
+    if let Some(a) = authorization {
+        request = request.header("authorization", a);
+    }
+    router(core, secret())
+        .oneshot(request.body(Body::from(body)).unwrap())
         .await
         .unwrap()
         .status()
+}
+
+async fn post(core: FakeCore, body: String) -> StatusCode {
+    send(core, Some(&format!("Bearer {SECRET}")), body).await
+}
+
+#[tokio::test]
+async fn a_request_without_the_coordinator_s_secret_is_refused_and_not_reported() {
+    let core = FakeCore::default();
+    let read = event(PERSON, "loans_silver").to_string();
+    let wrong = format!("Bearer {}", SECRET.replace('c', "d"));
+    let prefix = format!("Bearer {}", &SECRET[..40]);
+    let basic = format!("Basic {SECRET}");
+    for authorization in [
+        None,
+        Some(""),
+        Some("Bearer "),
+        Some(&*wrong),
+        Some(&*prefix),
+        Some(&*basic),
+    ] {
+        assert_eq!(
+            send(core.clone(), authorization, read.clone()).await,
+            StatusCode::UNAUTHORIZED,
+            "{authorization:?}"
+        );
+    }
+    assert!(core.sent.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn the_listener_s_header_is_accepted_with_its_leading_space() {
+    // Trino's listener splits `Authorization: Bearer <s>` at the colon and
+    // keeps the space.
+    let core = FakeCore::default();
+    let read = event(PERSON, "loans_silver").to_string();
+    let header = format!(" Bearer {SECRET}");
+    assert_eq!(
+        send(core.clone(), Some(&header), read).await,
+        StatusCode::OK
+    );
+    assert_eq!(core.sent.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn a_short_or_empty_secret_is_refused_and_never_printed() {
+    assert!(EventsSecret::new("").is_err());
+    assert!(EventsSecret::new("short\n").is_err());
+    assert!(!format!("{:?}", secret()).contains(SECRET));
 }
 
 #[tokio::test]

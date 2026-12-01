@@ -64,6 +64,13 @@ secrets:
     - name: lake-query-engine-secret-key
       bytes: 32
       critical: true
+    # The coordinator's secret for its query events to the rules service
+    # (trino/etc/event-listener.properties), so no other container on the
+    # module's network can add rows to the core's audit. Only these two
+    # services read it; a restore that loses it makes a new one for both.
+    - name: trino-events-secret
+      bytes: 32
+      critical: false
 
 # No `topology`: every service runs on the master. Workers are query-trino's.
 
