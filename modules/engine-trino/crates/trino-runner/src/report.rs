@@ -191,7 +191,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     tokio::time::sleep(wait).await;
                     wait = wait.saturating_mul(2);
                 }
-                Err(_) => {}
+                Err(e) => return Err(crate::engine::core_down(ctx, &e)),
             }
         }
         Err(crate::engine::transient("core_unavailable"))
