@@ -55,6 +55,11 @@ menu:
   # icon-LICENSE.txt).
   icon: icon.svg
   requires: orchestrator:ViewFlows
+  # Its top bar carries the shell's avatar (core decision 0094).
+  frame:
+    bar:
+      selector: header.topbar
+      room: 10
 
 # A person calls with an access token of the people's client (EdDSA); what
 # they may do is what the core says they hold now, never a token's claim.
