@@ -46,7 +46,8 @@ secret() { # the first line of a secret file
 TRINO_SHARED_SECRET=$(secret /run/secrets/trino-shared-secret)
 TRINO_LAKE_ACCESS_KEY=$(secret /run/secrets/lake-query-engine-access-key)
 TRINO_LAKE_SECRET_KEY=$(secret /run/secrets/lake-query-engine-secret-key)
-export TRINO_SHARED_SECRET TRINO_LAKE_ACCESS_KEY TRINO_LAKE_SECRET_KEY
+TRINO_EVENTS_SECRET=$(secret /run/secrets/trino-events-secret)
+export TRINO_SHARED_SECRET TRINO_LAKE_ACCESS_KEY TRINO_LAKE_SECRET_KEY TRINO_EVENTS_SECRET
 
 # The issuer is the web's address, whose certificate may be public (Let's
 # Encrypt) or the installation's: curl trusts the image's public roots and
