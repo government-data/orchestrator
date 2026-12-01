@@ -1,7 +1,7 @@
 //! The server binary's wiring, started against a test PostgreSQL
 //! (`qo-test-…`) and a stand-in core in process: the migrations apply, the
 //! core's calls answer at `/internal/…` and under the internal route
-//! prefix, the engine port wants an engine module's token, the people's
+//! prefix, the engine port takes a machine's certificate alone, the people's
 //! API sits under the web route, the scheduler reads the core's modules,
 //! `core.iam.changed` is read, a run's end reaches the core's events, and
 //! the server stops when asked.
@@ -208,11 +208,13 @@ async fn the_server_starts_serves_and_stops() {
         .put(&pools)
         .header("x-forwarded-tls-client-cert-info", MASTER);
     let res = res.json(&json!({"pools": []})).send().await.unwrap();
-    assert_eq!(
+    assert_ne!(
         res.status(),
         401,
-        "the engine port wants an engine module's token"
+        "the engine port takes the machine's certificate alone"
     );
+    let res = http.put(&pools).json(&json!({"pools": []})).send().await;
+    assert_eq!(res.unwrap().status(), 401, "no machine certificate");
     let chains = http
         .post(format!("{base}/modules/orchestrator/internal/chains"))
         .header("x-forwarded-tls-client-cert-info", MASTER)

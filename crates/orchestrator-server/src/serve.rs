@@ -205,7 +205,8 @@ fn people(
 }
 
 /// Every route on one router: the engine port (`engines` reads the
-/// machine and the engine module's token), the core's calls (the machine
+/// machine by its certificate, and the engine module from its token when
+/// one is sent), the core's calls (the machine
 /// alone; a chain, `core` reads the core's machine and its own token) and
 /// the web route, counted by route template.
 fn app<C: Clock + Clone>(

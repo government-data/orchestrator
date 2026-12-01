@@ -89,3 +89,69 @@ fn what_a_machine_token_is_not() {
     );
     assert_eq!(check("a.b"), None);
 }
+
+struct StaticKeys(KeyList);
+
+#[async_trait]
+impl Keys for StaticKeys {
+    async fn keys(&self) -> KeyList {
+        self.0.clone()
+    }
+}
+
+/// A runner's certificate, as Traefik passes it (verification V8).
+const RUNNER_CERT: &str =
+    "Subject%3D%22O%3Dqd%2COU%3Dworker%2CCN%3Dcluster-1%22%3BSerialNumber%3D%221%22";
+
+fn call(cert: Option<&str>, token: Option<&str>) -> HeaderMap {
+    let mut h = HeaderMap::new();
+    if let Some(cert) = cert {
+        h.insert(crate::CLIENT_CERT_INFO, cert.parse().unwrap());
+    }
+    if let Some(token) = token {
+        h.insert("authorization", format!("Bearer {token}").parse().unwrap());
+    }
+    h
+}
+
+#[tokio::test]
+async fn the_engine_port_takes_the_certificate_alone_and_the_module_from_a_token() {
+    let p = pair();
+    let keys = vec![("k1".to_string(), p.public_key().as_ref().to_vec())];
+    let header = json!({"alg": "EdDSA", "typ": "at+jwt", "kid": "k1"});
+    let token = sign(&p, &header, &claims("engine-a-machine"));
+    let clock = crate::FixedClock::at(at("2026-11-25T10:00:00Z"));
+    let caller = InternalCaller::new(StaticKeys(keys), expected(), clock);
+    let runner = Some(Machine("cluster-1".into()));
+
+    let alone = call(Some(RUNNER_CERT), None);
+    assert_eq!(caller.machine(&alone).await, runner, "certificate alone");
+    assert_eq!(Authenticate::module(&caller, &alone).await, None);
+
+    let both = call(Some(RUNNER_CERT), Some(&token));
+    assert_eq!(caller.machine(&both).await, runner);
+    let module = Authenticate::module(&caller, &both).await;
+    assert_eq!(module.as_deref(), Some("engine-a"), "module from the token");
+
+    let bad = call(Some(RUNNER_CERT), Some("a.b.c"));
+    assert_eq!(
+        caller.machine(&bad).await,
+        runner,
+        "an invalid token names no module"
+    );
+    assert_eq!(Authenticate::module(&caller, &bad).await, None);
+
+    let no_cert = call(None, Some(&token));
+    assert_eq!(
+        caller.machine(&no_cert).await,
+        None,
+        "a token is no machine"
+    );
+    let other_org = "Subject%3D%22O%3Dacme%2CCN%3Dx%22%3BSerialNumber%3D%221%22";
+    let foreign = call(Some(other_org), Some(&token));
+    assert_eq!(
+        caller.machine(&foreign).await,
+        None,
+        "not this installation"
+    );
+}

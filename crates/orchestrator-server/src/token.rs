@@ -83,9 +83,12 @@ pub(crate) fn verified_claims(
     ok.then_some(c)
 }
 
-/// The engine port's caller: the machine by its certificate (Traefik's
-/// header) and the engine module by its machine client's token; both or
-/// nothing.
+/// The engine port's caller: the machine by its certificate alone
+/// (Traefik's header, verified there against the installation's CA), which
+/// is the call's credential; the engine module by its machine client's
+/// token only when the call carries a valid one, to record which module
+/// registered a line (decision 0015). A runner that sends no token is
+/// still served (user ruling 2026-12-01).
 pub struct InternalCaller<K, C> {
     keys: Arc<K>,
     expected: Expected,
@@ -118,7 +121,6 @@ impl<K: Keys, C: Clock> InternalCaller<K, C> {
 #[async_trait]
 impl<K: Keys, C: Clock> Authenticate for InternalCaller<K, C> {
     async fn machine(&self, headers: &HeaderMap) -> Option<Machine> {
-        self.module(headers).await?;
         TraefikMachine.machine(headers).await
     }
 
