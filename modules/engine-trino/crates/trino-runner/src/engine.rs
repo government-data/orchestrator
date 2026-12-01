@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use engine_port::{Claimed, Descriptor, RunKind, PORT};
+use engine_port::{Claimed, Descriptor, LogStream, RunKind, PORT};
 use engine_runner::{Engine, EngineError, Outcome, Refused, RunContext, RunRef};
 use orchestration_model::{EngineName, Interruption, Line};
 use serde_json::{json, Value};
@@ -17,7 +17,7 @@ use tokio::sync::Notify;
 
 use crate::bundle::{bundle_kid, Bundle, BundleRefused, Keys, SignedBundle};
 use crate::locks::{give_back, Locks};
-use crate::ports::{Core, JobRequest, Trino, TrinoUser};
+use crate::ports::{Core, CoreError, JobRequest, Trino, TrinoUser};
 use crate::report::Trail;
 use crate::steps::Known;
 
@@ -90,6 +90,14 @@ pub(crate) fn transient(c: &str) -> Outcome {
     }
 }
 
+/// A core call that failed: its error (the call and an HTTP status or a
+/// shape, never a body) goes to the run's log, and the run is cut by the
+/// system, to be repeated.
+pub(crate) fn core_down(ctx: &RunContext, e: &CoreError) -> Outcome {
+    ctx.log(LogStream::System, &format!("core did not answer: {}", e.0));
+    transient("core_unavailable")
+}
+
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
     /// The engine for Trino `version` (the coordinator's release).
     pub fn new(core: C, trino: T, version: &str, concurrency: u32) -> Self {
@@ -154,7 +162,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
 
     /// The bundle verified with the provider's keys, fetched again once
     /// when its `kid` is not among those held (a rotated key).
-    async fn verified(&self, signed: &SignedBundle, job: &str) -> Result<Bundle, Outcome> {
+    async fn verified(
+        &self,
+        signed: &SignedBundle,
+        job: &str,
+        ctx: &RunContext,
+    ) -> Result<Bundle, Outcome> {
         let kid = bundle_kid(&signed.jws).map_err(|r| Outcome::failed(r.class()))?;
         let held = self
             .keys
@@ -164,7 +177,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         if !held {
             match self.core.keys().await {
                 Ok(k) => *self.keys.lock().unwrap_or_else(|e| e.into_inner()) = k,
-                Err(_) => return Err(transient("core_unavailable")),
+                Err(e) => return Err(core_down(ctx, &e)),
             }
         }
         let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -206,16 +219,17 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         };
         let signed = match self.core.bundle(&job, &request).await {
             Ok(b) => b,
-            Err(_) => return transient("core_unavailable"),
+            Err(e) => return core_down(ctx, &e),
         };
-        let bundle = match self.verified(&signed, &job).await {
+        let bundle = match self.verified(&signed, &job, ctx).await {
             Ok(b) if b.kind == run.kind => b,
             Ok(_) => return Outcome::failed("bundle_invalid"),
             Err(o) => return o,
         };
         lap("bundle");
-        let Ok(token) = self.core.token(&job, user).await else {
-            return transient("core_unavailable");
+        let token = match self.core.token(&job, user).await {
+            Ok(t) => t,
+            Err(e) => return core_down(ctx, &e),
         };
         lap("token");
         self.running

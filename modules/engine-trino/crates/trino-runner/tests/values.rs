@@ -139,6 +139,15 @@ async fn rows_the_core_never_takes_cut_the_job_before_its_progress() {
     let r = fake.run(&run).unwrap();
     assert_eq!(r.error_class.as_deref(), Some("core_unavailable"));
     assert_eq!(core.rows.lock().unwrap().len(), 5);
+    let said: Vec<&str> = r.logs.iter().map(|l| l.line.as_str()).collect();
+    assert!(
+        said.contains(&"core did not answer: rows: HTTP 503"),
+        "why, in its log"
+    );
+    assert_eq!(
+        said.last(),
+        Some(&"run ended: failed, error core_unavailable, interrupted: system")
+    );
     assert!(core.reports.lock().unwrap().is_empty(), "a repeat reports");
     assert!(
         r.progress_detail.is_none_or(|d| d.starts_with("done:0")),

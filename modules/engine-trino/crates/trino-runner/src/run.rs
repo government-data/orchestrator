@@ -11,7 +11,7 @@ use serde_json::Value;
 use crate::bundle::{Bundle, Expects, PlaceholderType, RunAs, Statement};
 use crate::check::{class, fits, Answer};
 use crate::document::Texts;
-use crate::engine::{transient, TrinoEngine};
+use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
 use crate::ports::{Core, Trino, TrinoUser};
 use crate::report::{StatementState, Trail};
@@ -57,7 +57,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     Some(t) => Clone::clone(t),
                     None => match self.core.token(job, TrinoUser::Report).await {
                         Ok(t) => report_token.insert(t).clone(),
-                        Err(_) => return transient("core_unavailable"),
+                        Err(e) => return core_down(ctx, &e),
                     },
                 },
             };
