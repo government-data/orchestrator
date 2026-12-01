@@ -169,8 +169,15 @@ impl HttpCore {
             .send()
             .await
             .map_err(|e| failed(path, e))?;
-        if !res.status().is_success() {
-            return Err(self.answered(audience, path, res.status()).await);
+        let status = res.status();
+        if !status.is_success() {
+            let e = self.answered(audience, path, status).await;
+            if !status.is_client_error() {
+                return Err(e);
+            }
+            // The refusal's class, a name only (`CoreError::with_class`).
+            let body = res.json::<Value>().await.ok();
+            return Err(e.with_class(body.as_ref().and_then(|v| v["error"].as_str())));
         }
         res.json().await.map_err(|e| failed(path, e))
     }

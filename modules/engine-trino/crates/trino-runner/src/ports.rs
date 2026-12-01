@@ -21,6 +21,9 @@ pub struct CoreError {
     pub status: Option<u16>,
     /// The core refused for good: repeating the call cannot change it.
     pub refused: bool,
+    /// The class the core named in a refusal's body (`rules_invalid`), a
+    /// name only: nothing else of its answer reaches a log.
+    pub class: Option<String>,
 }
 
 impl CoreError {
@@ -31,6 +34,7 @@ impl CoreError {
             what: what.into(),
             status: None,
             refused: false,
+            class: None,
         }
     }
 
@@ -53,13 +57,32 @@ impl CoreError {
             what: format!("{call}: HTTP {status}"),
             status: Some(status),
             refused: (400..500).contains(&status) && !matches!(status, 401 | 408 | 429),
+            class: None,
         }
+    }
+
+    /// With the class the core named, if it is a plain name (lower-case
+    /// letters and `_`, at most 64): anything else is left out.
+    #[must_use]
+    pub fn with_class(mut self, class: Option<&str>) -> Self {
+        self.class = class
+            .filter(|c| {
+                !c.is_empty()
+                    && c.len() <= 64
+                    && c.bytes().all(|b| b.is_ascii_lowercase() || b == b'_')
+            })
+            .map(str::to_string);
+        self
     }
 }
 
 impl std::fmt::Display for CoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.what)
+        f.write_str(&self.what)?;
+        match &self.class {
+            Some(class) => write!(f, ", {class}"),
+            None => Ok(()),
+        }
     }
 }
 
