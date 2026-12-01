@@ -47,7 +47,7 @@ route:
 menu:
   label:
     en: Orchestrator
-    es: Orquestador
+    es: Orchestrator
   path:
     en: /orchestrator/
     es: /orchestrator/
