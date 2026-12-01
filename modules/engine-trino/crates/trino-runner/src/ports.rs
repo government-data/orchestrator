@@ -155,7 +155,9 @@ impl TrinoUser {
             // maintained as `job_maint_gold` (core decision 0090, point
             // 6.5, ruling 125).
             "prepare" | "maintain" => Some(Self::Maint),
-            "extract" => Some(Self::Extract),
+            // A cut's silver derived from its bronze load (core decision
+            // 0090, point 7.2: the extract user writes both layers).
+            "extract" | "derive" => Some(Self::Extract),
             "tables" | "map" | "records" => Some(Self::Source),
             "catalog" => Some(Self::Catalog),
             "test_rule" => Some(Self::Sample),
