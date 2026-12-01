@@ -22,7 +22,9 @@
 #   by the same name (a network alias), not through Traefik.
 # - `lake-proxy`: in the coordinator's network namespace, the loopback way
 #   to the lake's gate with the machine's certificate (proxy/).
-# - `rules`: Trino's rules, merged from the core's grants (trino-rules).
+# - `rules`: Trino's rules, merged from the core's grants (trino-rules),
+#   and the coordinator's query events, whose reads of silver by people it
+#   reports to the core's audit (trino/etc/event-listener.properties).
 # - `runner`: the job runners (trino-job-runner); scale with --scale.
 #
 # Required environment (the module's .env): QD_MACHINE_DIR (the master's

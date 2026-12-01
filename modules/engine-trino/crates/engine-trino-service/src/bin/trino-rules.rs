@@ -1,5 +1,6 @@
 //! engine-trino's rules service: Trino's access rules from the core's
-//! grants, served to the coordinator on the module's own network.
+//! grants, served to the coordinator on the module's own network, and its
+//! query events, whose reads of silver by people it reports to the core.
 //!
 //! Settings: `CORE_URL` (the core's `internal` entry point, with `/api`),
 //! `QD_OIDC_ISSUER`, `QD_OIDC_MACHINE_CLIENT_ID` and the machine secret file,
@@ -9,7 +10,7 @@
 
 use std::path::Path;
 
-use engine_trino_service::{core_from_env, machine_client, rules, setting_or};
+use engine_trino_service::{core_from_env, events, machine_client, rules, setting_or};
 use trino_rules::Grant;
 
 #[tokio::main]
@@ -36,7 +37,6 @@ async fn serve() -> Result<(), String> {
         .await
         .map_err(|e| format!("{listen}: {e}"))?;
     tracing::info!(listen = %listen, "serving Trino's rules");
-    axum::serve(listener, rules::router(core, modules))
-        .await
-        .map_err(|e| e.to_string())
+    let app = rules::router(core.clone(), modules).merge(events::router(core));
+    axum::serve(listener, app).await.map_err(|e| e.to_string())
 }

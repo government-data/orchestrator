@@ -22,12 +22,14 @@ trino-rules.workspace = true
 trino-runner.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+chrono.workspace = true
 logging.workspace = true
 prometheus-client.workspace = true
 reqwest.workspace = true
 rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 

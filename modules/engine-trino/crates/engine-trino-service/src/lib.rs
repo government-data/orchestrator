@@ -16,6 +16,7 @@
 //! | `POST /internal/quality/v1/runs/{run}/document` | `{"document"}` once; `410 gone` after (an `entity_key` run's typed document, never logged) |
 //! | `POST /internal/quality/v1/runs/{run}/report` `{digest, state, statements, snapshots, error_class?}` | `204`; `409 already_reported` when kept before |
 //! | `GET /internal/quality/v1/job-grants` | `{"grants": [<neutral grant>…]}` |
+//! | `POST /internal/quality/v1/silver-reads` `{query_id, user, created_at, statement_digest, rows, client_address?, source?, reads}` | `{"recorded", "already"}` (a person's read of silver, [`events`]) |
 //!
 //! The provider's keys are its JWKS (`<issuer>/oauth/jwks`).
 
@@ -32,6 +33,7 @@ use trino_runner::{
 };
 
 mod env;
+pub mod events;
 pub mod guard;
 pub mod rules;
 

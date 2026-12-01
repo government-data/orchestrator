@@ -661,6 +661,7 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "axum",
+ "chrono",
  "engine-runner",
  "logging",
  "prometheus-client",
@@ -668,6 +669,7 @@ dependencies = [
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tower",
  "tracing",
