@@ -69,7 +69,7 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
     let all: Vec<&Grant> = core.iter().chain(&modules).collect();
     let doc = json!({
         "catalogs": catalogs(&all),
-        "schemas": [{"user": "qd-admin", "owner": true}, {"owner": false}],
+        "schemas": schemas(&jobs),
         "tables": tables,
         "queries": [
             {"user": "qd-admin", "allow": ["execute", "view", "kill"]},
@@ -83,6 +83,24 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         "system_information": [{"user": "qd-admin", "allow": ["read", "write"]}],
     });
     (doc, invalid)
+}
+
+/// Who owns which schema: `qd-admin` every one, and a dataset's
+/// maintenance user its own bronze and silver schemas of `lake_maint`, so
+/// its `prepare` creates them (core decision 0090, ruling of 2026-12-01 on
+/// finding (1)); nobody else any.
+fn schemas(jobs: &[&Grant]) -> Vec<Value> {
+    let mut rules = vec![json!({"user": "qd-admin", "owner": true})];
+    let mut owned = std::collections::BTreeSet::new();
+    for g in jobs.iter().filter(|g| g.owns_tables()) {
+        let (catalog, schema) = g.place();
+        if owned.insert((g.subject.clone(), schema.to_string())) {
+            rules.push(json!({"user": g.subject, "catalog": catalog,
+                "schema": schema, "owner": true}));
+        }
+    }
+    rules.push(json!({"owner": false}));
+    rules
 }
 
 /// `a|b` for named tables (a `$` written `[$]`), `.*` for all.

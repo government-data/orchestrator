@@ -13,7 +13,7 @@ use crate::check::{class, fits, Answer};
 use crate::document::Texts;
 use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
-use crate::ports::{Core, Trino, TrinoUser};
+use crate::ports::{Core, Trino, TrinoFailure, TrinoUser};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
 
@@ -128,11 +128,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let started = |id: &str| ctx.engine_ref(id);
         self.run_one(job, st, &sql, token, &started)
             .await
-            .map_err(|kind| {
-                let c = class(&kind);
+            .map_err(|f| {
+                let c = class(&f.kind);
+                // Trino's error name and type, never its message.
                 ctx.log(
                     LogStream::System,
-                    &format!("statement {} failed: {}", st.id, c.class),
+                    &format!("statement {} failed: {}: {}", st.id, f.named(), c.class),
                 );
                 if c.transient {
                     transient(c.class)
@@ -151,19 +152,15 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         sql: &str,
         token: &str,
         started: &(dyn for<'q> Fn(&'q str) + Send + Sync),
-    ) -> Result<Answer, String> {
+    ) -> Result<Answer, TrinoFailure> {
         if !st.reads_source {
-            return self
-                .trino
-                .run(token, sql, &[], started)
-                .await
-                .map_err(|f| f.kind);
+            return self.trino.run(token, sql, &[], started).await;
         }
         let creds = self
             .core
             .credentials(job)
             .await
-            .map_err(|_| "unavailable".to_string())?;
+            .map_err(|_| TrinoFailure::of_kind("unavailable"))?;
         let current: Vec<(String, String)> = creds
             .iter()
             .map(|c| (c.name.clone(), c.current.clone()))
@@ -171,7 +168,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         match self.trino.run(token, sql, &current, started).await {
             Ok(a) => Ok(a),
             Err(f) if class(&f.kind).transient || creds.iter().all(|c| c.previous.is_none()) => {
-                Err(f.kind)
+                Err(f)
             }
             Err(_) => {
                 let previous: Vec<(String, String)> = creds
@@ -183,10 +180,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                         )
                     })
                     .collect();
-                self.trino
-                    .run(token, sql, &previous, started)
-                    .await
-                    .map_err(|f| f.kind)
+                self.trino.run(token, sql, &previous, started).await
             }
         }
     }

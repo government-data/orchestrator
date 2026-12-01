@@ -296,7 +296,7 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
             Some("sample"),
             Some("console"),
             Some("lookup"),
-            None
+            Some("extract")
         ]
     );
 }
@@ -338,9 +338,9 @@ async fn a_tables_listing_asks_the_core_for_its_source() {
 #[tokio::test]
 async fn a_kind_without_a_trino_user_runs_nothing() {
     let mut payload = bundle(json!([write("a", "INSERT a")]));
-    payload["kind"] = json!("derive");
+    payload["kind"] = json!("reindex");
     let (runner, fake, trino) = setup(&payload, vec![]);
-    let run = fake.queue_run("derive", params());
+    let run = fake.queue_run("reindex", params());
     drive(&runner).await;
     let r = fake.run(&run).unwrap();
     assert_eq!(r.error_class.as_deref(), Some("kind_not_on_trino"));

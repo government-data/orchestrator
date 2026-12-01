@@ -18,7 +18,9 @@
 //! 6. the engine modules' own grants;
 //! 7. nothing for anyone else.
 //!
-//! Plus catalog rules from the grants, `queries` (everyone `execute`,
+//! Plus schema rules (`qd-admin` owns every one, a dataset's maintenance
+//! user its own bronze and silver schemas of `lake_maint`, to create them),
+//! catalog rules from the grants, `queries` (everyone `execute`,
 //! `qd-admin` `view` and `kill`; owners always see and kill their own),
 //! session properties for `qd-admin` only, functions of `system.builtin`
 //! only (so connectors' `query()` is refused) and no procedure.
