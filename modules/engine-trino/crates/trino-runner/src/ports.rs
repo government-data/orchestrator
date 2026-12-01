@@ -59,6 +59,9 @@ pub enum TrinoUser {
     /// Reads one source's catalog: a `tables` listing, a `map` profile or
     /// a page of `records`.
     Source,
+    /// Creates or replaces a source's Trino catalog (`job_catalog`, which
+    /// owns every `src_*` catalog): a `catalog` job.
+    Catalog,
     /// Reads its dataset's silver for samples (a `test_rule`).
     Sample,
     /// One console statement's run (`job_console_r<run hex>`): reads the
@@ -80,6 +83,7 @@ impl TrinoUser {
             Self::Maint => "maint",
             Self::Extract => "extract",
             Self::Source => "source",
+            Self::Catalog => "catalog",
             Self::Sample => "sample",
             Self::Console => "console",
             Self::Lookup => "lookup",
@@ -98,6 +102,7 @@ impl TrinoUser {
             "prepare" | "maintain" => Some(Self::Maint),
             "extract" => Some(Self::Extract),
             "tables" | "map" | "records" => Some(Self::Source),
+            "catalog" => Some(Self::Catalog),
             "test_rule" => Some(Self::Sample),
             // The core's kind for a console statement.
             "query" => Some(Self::Console),
