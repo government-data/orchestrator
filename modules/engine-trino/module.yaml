@@ -67,6 +67,13 @@ secrets:
 
 # No `topology`: every service runs on the master. Workers are query-trino's.
 
+# The coordinator's name on the master, trino.<internal domain> (quality-sdk
+# decision 0019 point 6): the agent writes a TCP router in its route file
+# that passes TLS with that SNI, unterminated, to coordinator:443. Workers,
+# BI consumers and the sql-query endpoint above reach the coordinator by it.
+internal_hosts:
+  - { prefix: trino, service: coordinator, port: 443 }
+
 data:
   volumes:
     # The sources' catalogs that `CREATE CATALOG` writes, and the rendered
