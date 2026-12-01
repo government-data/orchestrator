@@ -41,15 +41,28 @@ fn said(r: &FakeRun) -> Vec<&str> {
     r.logs.iter().map(|l| l.line.as_str()).collect()
 }
 
+#[test]
+fn only_a_plain_class_reaches_the_log() {
+    let e = |class| CoreError::answered("bundle", 422).with_class(Some(class));
+    assert_eq!(
+        e("rules_invalid").to_string(),
+        "bundle: HTTP 422, rules_invalid"
+    );
+    for odd in ["", "Rules", "a value 'x'", &"x".repeat(65)] {
+        assert_eq!(e(odd).to_string(), "bundle: HTTP 422", "{odd:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_bundle_the_core_will_not_build_fails_for_good() {
     let core = fresh();
-    *core.bundle_error.lock().unwrap() = Some(CoreError::answered("bundle", 422));
+    *core.bundle_error.lock().unwrap() =
+        Some(CoreError::answered("bundle", 422).with_class(Some("rules_invalid")));
     let r = run_with(core).await;
     assert_eq!(r.error_class.as_deref(), Some("bundle_refused"));
     let said = said(&r);
     assert!(
-        said.contains(&"bundle refused: bundle: HTTP 422"),
+        said.contains(&"bundle refused: bundle: HTTP 422, rules_invalid"),
         "{said:?}"
     );
     assert_eq!(

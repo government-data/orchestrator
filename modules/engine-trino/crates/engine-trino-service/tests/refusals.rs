@@ -106,6 +106,21 @@ async fn a_lasting_4xx_is_refused_and_a_passing_one_is_not() {
 }
 
 #[tokio::test]
+async fn a_refusal_carries_the_class_the_core_named_and_nothing_else() {
+    let stand = Stand::default();
+    *stand.bundle.lock().unwrap() = vec![422, 503];
+    let c = core(stand).await;
+    let refused = c.bundle(RUN, &job()).await.unwrap_err();
+    assert_eq!(refused.class.as_deref(), Some("not_compiled"));
+    assert_eq!(
+        refused.to_string(),
+        format!("{}, not_compiled", refused.what)
+    );
+    let down = c.bundle(RUN, &job()).await.unwrap_err();
+    assert_eq!(down.class, None, "only a 4xx names a class");
+}
+
+#[tokio::test]
 async fn a_401_drops_the_held_token_and_is_asked_again() {
     let stand = Stand::default();
     *stand.bundle.lock().unwrap() = vec![401];
