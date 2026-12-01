@@ -48,6 +48,17 @@ fn tokens(sql: &str) -> Option<Vec<&str>> {
     Some(out)
 }
 
+/// Where a placeholder is filled from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Filled {
+    /// A column of this statement's one-row answer.
+    Answer(usize),
+    /// The run's typed document.
+    Document,
+    /// The findings key, from the run's secrets.
+    Key,
+}
+
 /// The load checks of amendment A1.
 pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
     let index: BTreeMap<&str, usize> = bundle
@@ -56,8 +67,8 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
         .enumerate()
         .map(|(i, s)| (s.id.as_str(), i))
         .collect();
-    // Each placeholder's source statement; none for the document.
-    let mut declared: BTreeMap<&str, Option<usize>> = BTreeMap::new();
+    // Where each placeholder is filled from.
+    let mut declared: BTreeMap<&str, Filled> = BTreeMap::new();
     for p in &bundle.placeholders {
         let ok_name = !p.name.is_empty()
             && p.name.len() <= 64
@@ -65,14 +76,19 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
         let source = match (p.kind, &p.from) {
-            (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => None,
-            (PlaceholderType::Text, _) | (_, None) => return Err("bad placeholder"),
+            (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => {
+                Filled::Document
+            }
+            (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
+            (PlaceholderType::Text | PlaceholderType::Key, _) | (_, None) => {
+                return Err("bad placeholder")
+            }
             (_, Some(from)) => {
                 let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
                 if !one_row_with(&bundle.statements[source].expects, &from.column) {
                     return Err("bad placeholder");
                 }
-                Some(source)
+                Filled::Answer(source)
             }
         };
         if !ok_name {
@@ -111,9 +127,11 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
         }
         for t in tokens(&st.sql).ok_or("unclosed token")? {
             match declared.get(t) {
-                Some(Some(source)) if *source < i => {}
+                Some(Filled::Answer(source)) if *source < i => {}
                 // The document goes only into a values read.
-                Some(None) if is_values(&st.expects) => {}
+                Some(Filled::Document) if is_values(&st.expects) => {}
+                // The findings key goes only into a write.
+                Some(Filled::Key) if matches!(st.expects, Expects::Count { .. }) => {}
                 _ => return Err("undeclared, later or misplaced token"),
             }
         }

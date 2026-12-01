@@ -24,9 +24,11 @@ use crate::steps::Known;
 /// The job kinds of core decision 0090 (point 2), with `prepare` (ruling
 /// 66), `rule_test` (ruling 54), `backfill` (ruling 77), `query`, a
 /// person's console statement (rulings 80 and 84), and `entity_key`, a
-/// person's lookup by a typed document (rulings 81, 85 and 102).
-pub const KINDS: [&str; 17] = [
+/// person's lookup by a typed document (rulings 81, 85 and 102), and
+/// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B).
+pub const KINDS: [&str; 18] = [
     "catalog",
+    "install",
     "tables",
     "map",
     "records",

@@ -112,13 +112,16 @@ pub struct OnlyIfRows {
 /// A placeholder's type: a snapshot id or a `bigint`, decimal integers of
 /// at most 19 digits filled from an earlier answer (only a `bigint` may be
 /// negative), or `text`, an entity lookup's typed document (rulings 81 and
-/// 102), filled from the run's document route as a quoted literal.
+/// 102), filled from the run's document route as a quoted literal, or
+/// `key`, the findings key of gold's install (core decision 0090, ruling of
+/// 2026-12-01 on gap B), filled from the run's secrets as `X'<hex>'`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceholderType {
     SnapshotId,
     Bigint,
     Text,
+    Key,
 }
 
 /// Where a placeholder's value comes from: a column of an earlier
