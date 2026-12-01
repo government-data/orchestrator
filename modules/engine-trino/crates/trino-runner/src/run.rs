@@ -216,7 +216,7 @@ fn stage(expects: &Expects) -> &'static str {
 }
 
 /// The job's end at `st`: a failure for good marks it failed in the
-/// report; one cut by the system is not reported.
+/// report; one cut, to be repeated, is not reported.
 fn failed(trail: &mut Trail, st: &Statement, o: Outcome) -> Outcome {
     if o.interruption.is_none() {
         trail.push(&st.id, StatementState::Failed);

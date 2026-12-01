@@ -103,6 +103,10 @@ pub struct FakeCore {
     pub columns: Arc<Mutex<Vec<Option<Vec<String>>>>>,
     /// What it answers each rows post in turn (`Kept` once these run out).
     pub row_answers: Arc<Mutex<Vec<Result<Delivery, CoreError>>>>,
+    /// What it answers the bundle route instead of the bundle.
+    pub bundle_error: Arc<Mutex<Option<CoreError>>>,
+    /// What it answers the job's token route instead of a token.
+    pub token_error: Arc<Mutex<Option<CoreError>>>,
 }
 
 impl std::fmt::Debug for FakeCore {
@@ -126,6 +130,8 @@ impl FakeCore {
             document: Arc::default(),
             document_asks: Arc::default(),
             row_answers: Arc::default(),
+            bundle_error: Arc::default(),
+            token_error: Arc::default(),
         }
     }
 }
@@ -134,6 +140,9 @@ impl FakeCore {
 impl Core for FakeCore {
     async fn bundle(&self, run: &str, job: &JobRequest) -> Result<SignedBundle, CoreError> {
         self.asked.lock().unwrap().push((run.into(), job.clone()));
+        if let Some(e) = self.bundle_error.lock().unwrap().clone() {
+            return Err(e);
+        }
         let mut payload = self.template.clone();
         payload["job_id"] = json!(run);
         let mut signed = sign(&payload, &self.key);
@@ -146,6 +155,9 @@ impl Core for FakeCore {
         Ok(keys(&self.key, "k1"))
     }
     async fn token(&self, _: &str, user: TrinoUser) -> Result<String, CoreError> {
+        if let Some(e) = self.token_error.lock().unwrap().clone() {
+            return Err(e);
+        }
         Ok(match user {
             TrinoUser::Rules => "job-token".into(),
             other => format!("{}-token", other.as_str()),

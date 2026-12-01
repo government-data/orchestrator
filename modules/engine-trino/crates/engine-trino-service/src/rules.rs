@@ -25,7 +25,7 @@ pub trait Grants: Send + Sync + 'static {
 #[async_trait]
 impl Grants for HttpCore {
     async fn grants(&self) -> Result<Vec<Grant>, String> {
-        HttpCore::grants(self).await.map_err(|e| e.0)
+        HttpCore::grants(self).await.map_err(|e| e.what)
     }
 }
 

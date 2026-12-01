@@ -9,9 +9,59 @@ use crate::check::Answer;
 use crate::document::Document;
 use crate::report::RunReport;
 
-/// The core could not answer (a class, never a body).
+/// A core call that failed: the call and an HTTP status or a shape, never
+/// a body. A refusal a repeat would meet again (`refused`) ends the run for
+/// good; anything else (no answer, a 5xx, 408, 429, a token the core no
+/// longer takes) cuts it, to be repeated.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CoreError(pub String);
+pub struct CoreError {
+    /// What failed, for the run's log.
+    pub what: String,
+    /// The HTTP status the core answered, when it answered one.
+    pub status: Option<u16>,
+    /// The core refused for good: repeating the call cannot change it.
+    pub refused: bool,
+}
+
+impl CoreError {
+    /// The core did not answer, or answered another shape.
+    #[must_use]
+    pub fn down(what: impl Into<String>) -> Self {
+        Self {
+            what: what.into(),
+            status: None,
+            refused: false,
+        }
+    }
+
+    /// A call refused before it is made (a run id unsafe in a path).
+    #[must_use]
+    pub fn invalid(what: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            ..Self::down(what)
+        }
+    }
+
+    /// The core answered `status` to `call`. A 4xx is a refusal for good
+    /// but 408 and 429 (busy, ask later) and 401: the bearer token is one
+    /// the adapter holds, and a core that no longer takes it (its keys
+    /// rotated, the provider restarted) takes the next one.
+    #[must_use]
+    pub fn answered(call: &str, status: u16) -> Self {
+        Self {
+            what: format!("{call}: HTTP {status}"),
+            status: Some(status),
+            refused: (400..500).contains(&status) && !matches!(status, 401 | 408 | 429),
+        }
+    }
+}
+
+impl std::fmt::Display for CoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.what)
+    }
+}
 
 /// A source's secret, sent as one extra credential (core decision 0090,
 /// point 7.5): the current value and, for one retry on a refused login,

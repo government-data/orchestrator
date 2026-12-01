@@ -1,0 +1,54 @@
+//! Trino's protocol through `trino-client`, as the job runner's port.
+
+use async_trait::async_trait;
+use trino_client::TrinoClient;
+use trino_runner::{Answer, Trino, TrinoFailure};
+
+/// Trino through `trino-client`.
+#[derive(Debug, Clone)]
+pub struct ClientTrino(pub TrinoClient);
+
+fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
+    TrinoFailure {
+        kind: e.kind().to_string(),
+    }
+}
+
+#[async_trait]
+impl Trino for ClientTrino {
+    async fn run(
+        &self,
+        token: &str,
+        sql: &str,
+        extra: &[(String, String)],
+        started: &(dyn for<'q> Fn(&'q str) + Send + Sync),
+    ) -> Result<Answer, TrinoFailure> {
+        let extra: Vec<(&str, &str)> = extra
+            .iter()
+            .map(|(n, v)| (n.as_str(), v.as_str()))
+            .collect();
+        let a = self
+            .0
+            .run(token, sql, &extra, |id| started(id))
+            .await
+            .map_err(|e| failure(&e))?;
+        Ok(Answer {
+            query_id: a.query_id,
+            update_type: a.update_type,
+            columns: a
+                .columns
+                .into_iter()
+                .map(|c| (c.name, c.type_name))
+                .collect(),
+            rows: a.rows,
+        })
+    }
+
+    async fn kill(&self, token: &str, id: &str) -> Result<(), TrinoFailure> {
+        self.0.kill(token, id).await.map_err(|e| failure(&e))
+    }
+
+    async fn ended(&self, token: &str, id: &str) -> Result<bool, TrinoFailure> {
+        self.0.query_ended(token, id).await.map_err(|e| failure(&e))
+    }
+}

@@ -83,19 +83,36 @@ impl<C, T> std::fmt::Debug for TrinoEngine<C, T> {
     }
 }
 
+/// A run cut because a service it needs (the core, Trino) did not answer:
+/// failed with `c`, to be repeated as its flow says.
 pub(crate) fn transient(c: &str) -> Outcome {
     Outcome {
-        interruption: Some(Interruption::System),
+        interruption: Some(Interruption::Dependency),
         ..Outcome::failed(c)
     }
 }
 
 /// A core call that failed: its error (the call and an HTTP status or a
-/// shape, never a body) goes to the run's log, and the run is cut by the
-/// system, to be repeated.
+/// shape, never a body) goes to the run's log. A refusal for good fails
+/// the run as `core_refused`, not repeated; anything else cuts it as
+/// `core_unavailable`, to be repeated.
 pub(crate) fn core_down(ctx: &RunContext, e: &CoreError) -> Outcome {
-    ctx.log(LogStream::System, &format!("core did not answer: {}", e.0));
+    if e.refused {
+        ctx.log(LogStream::System, &format!("core refused: {e}"));
+        return Outcome::failed("core_refused");
+    }
+    ctx.log(LogStream::System, &format!("core did not answer: {e}"));
     transient("core_unavailable")
+}
+
+/// The bundle route's failure: a 422 is the core refusing to build the
+/// job's bundle (a job that does not compile), failed as `bundle_refused`.
+fn bundle_failed(ctx: &RunContext, e: &CoreError) -> Outcome {
+    if e.refused && e.status == Some(422) {
+        ctx.log(LogStream::System, &format!("bundle refused: {e}"));
+        return Outcome::failed("bundle_refused");
+    }
+    core_down(ctx, e)
 }
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
@@ -219,7 +236,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         };
         let signed = match self.core.bundle(&job, &request).await {
             Ok(b) => b,
-            Err(e) => return core_down(ctx, &e),
+            Err(e) => return bundle_failed(ctx, &e),
         };
         let bundle = match self.verified(&signed, &job, ctx).await {
             Ok(b) if b.kind == run.kind => b,
@@ -243,7 +260,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             }
             lap("previous_query");
         }
-        let texts = match self.texts(&job, &bundle).await {
+        let texts = match self.texts(&job, &bundle, ctx).await {
             Ok(t) => t,
             Err(o) => return o,
         };
