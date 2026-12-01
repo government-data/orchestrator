@@ -104,6 +104,7 @@
     "noLog": "Aún no hay líneas de registro.",
     "interruptions": {
       "system": "El sistema detuvo el motor (memoria, apagado)",
+      "dependency": "Un servicio que necesita no respondió",
       "runner_stopped": "Se detuvo el ejecutor",
       "runner_restarted": "El ejecutor se reinició",
       "runner_lost": "El ejecutor dejó de responder",

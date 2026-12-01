@@ -14,9 +14,9 @@ use std::time::Duration;
 
 use engine_port::{is_lock_name, LogStream};
 use engine_runner::{CallError, Outcome, RunContext};
+use orchestration_model::Interruption;
 
 use crate::bundle::Bundle;
-use crate::engine::transient;
 
 /// How long a run waits before it asks again for a lock not granted.
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
@@ -107,7 +107,13 @@ impl<'a> Locks<'a> {
                     }
                     tokio::time::sleep(self.wait).await;
                 }
-                Err(CallError::Lease) => return Err(transient("lease_lost")),
+                // The orchestrator gave the run's lease away: the runner fences it.
+                Err(CallError::Lease) => {
+                    return Err(Outcome {
+                        interruption: Some(Interruption::RunnerIsolated),
+                        ..Outcome::failed("lease_lost")
+                    })
+                }
                 Err(CallError::Refused(..)) => return Err(Outcome::failed("lock_refused")),
             }
         }

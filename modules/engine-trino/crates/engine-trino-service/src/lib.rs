@@ -26,18 +26,19 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use tokio::sync::Mutex;
-use trino_client::TrinoClient;
 use trino_runner::{
-    Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, Keys, RunReport,
-    SignedBundle, Trino, TrinoFailure, TrinoUser,
+    Core, CoreError, Credential, Delivery, Document, JobRequest, Keys, RunReport, SignedBundle,
+    TrinoUser,
 };
 
 mod env;
 pub mod events;
 pub mod guard;
 pub mod rules;
+mod trino;
 
 pub use env::{core_from_env, machine_client, machine_client_credentials, setting, setting_or};
+pub use trino::ClientTrino;
 
 /// The module's OIDC machine client (decision 0009): its id and secret.
 #[derive(Clone)]
@@ -76,7 +77,7 @@ pub struct HttpCore {
 }
 
 fn failed(what: &str, e: reqwest::Error) -> CoreError {
-    CoreError(format!("{what}: {}", e.without_url()))
+    CoreError::down(format!("{what}: {}", e.without_url()))
 }
 
 impl HttpCore {
@@ -111,12 +112,17 @@ impl HttpCore {
             .await
             .map_err(|e| failed("token", e))?;
         if !res.status().is_success() {
-            return Err(CoreError(format!("token: HTTP {}", res.status().as_u16())));
+            // The provider refusing the machine client itself (400, 401:
+            // `invalid_client`) is its configuration: refused for good.
+            let status = res.status().as_u16();
+            let mut e = CoreError::answered("token", status);
+            e.refused |= status == 401;
+            return Err(e);
         }
         let v: Value = res.json().await.map_err(|e| failed("token", e))?;
         let token = v["access_token"]
             .as_str()
-            .ok_or_else(|| CoreError("token: shape".into()))?
+            .ok_or_else(|| CoreError::down("token: shape"))?
             .to_string();
         let secs = v["expires_in"]
             .as_u64()
@@ -126,6 +132,21 @@ impl HttpCore {
         let until = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
         held.insert(audience, (token.clone(), until));
         Ok(token)
+    }
+
+    /// The core's answer `status` to `call` as an error. A 401 means the
+    /// core no longer takes the machine token held for `audience`: it is
+    /// dropped, so that the next call (a repeated run) asks a new one.
+    async fn answered(
+        &self,
+        audience: &'static str,
+        call: &str,
+        status: reqwest::StatusCode,
+    ) -> CoreError {
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.tokens.lock().await.remove(audience);
+        }
+        CoreError::answered(call, status.as_u16())
     }
 
     async fn get(&self, path: &str, body: Option<Value>) -> Result<Value, CoreError> {
@@ -149,7 +170,7 @@ impl HttpCore {
             .await
             .map_err(|e| failed(path, e))?;
         if !res.status().is_success() {
-            return Err(CoreError(format!("{path}: HTTP {}", res.status().as_u16())));
+            return Err(self.answered(audience, path, res.status()).await);
         }
         res.json().await.map_err(|e| failed(path, e))
     }
@@ -176,8 +197,8 @@ impl HttpCore {
             return Ok(Delivery::Kept);
         }
         let retried = status.is_server_error() || matches!(status.as_u16(), 408 | 429);
-        if retried || !status.is_client_error() {
-            return Err(CoreError(format!("{path}: HTTP {}", status.as_u16())));
+        if retried || !status.is_client_error() || status.as_u16() == 401 {
+            return Err(self.answered(JOBS_AUDIENCE, path, status).await);
         }
         let error = res
             .json::<Value>()
@@ -199,7 +220,7 @@ impl HttpCore {
         let v = self
             .call(GRANTS_AUDIENCE, "/internal/quality/v1/job-grants", None)
             .await?;
-        serde_json::from_value(v["grants"].clone()).map_err(|_| CoreError("grants: shape".into()))
+        serde_json::from_value(v["grants"].clone()).map_err(|_| CoreError::down("grants: shape"))
     }
 }
 
@@ -212,7 +233,7 @@ impl PortToken for HttpCore {
         match self.machine_token(ORCHESTRATION_AUDIENCE).await {
             Ok(token) => Some(token),
             Err(e) => {
-                tracing::debug!(error = %e.0, "no machine token for the engine port");
+                tracing::debug!(error = %e, "no machine token for the engine port");
                 None
             }
         }
@@ -229,7 +250,7 @@ fn run_path(run: &str, what: &str) -> Result<String, CoreError> {
     if safe {
         Ok(format!("/internal/quality/v1/runs/{run}/{what}"))
     } else {
-        Err(CoreError("not a run id".into()))
+        Err(CoreError::invalid("not a run id"))
     }
 }
 
@@ -256,7 +277,7 @@ impl Core for HttpCore {
                 jws: jws.to_string(),
                 digest: digest.to_string(),
             }),
-            _ => Err(CoreError("bundle: shape".into())),
+            _ => Err(CoreError::down("bundle: shape")),
         }
     }
 
@@ -268,7 +289,7 @@ impl Core for HttpCore {
             .await
             .map_err(|e| failed("jwks", e))?;
         if !res.status().is_success() {
-            return Err(CoreError(format!("jwks: HTTP {}", res.status().as_u16())));
+            return Err(CoreError::answered("jwks", res.status().as_u16()));
         }
         let v: Value = res.json().await.map_err(|e| failed("jwks", e))?;
         Ok(Keys::from_jwks(&v))
@@ -280,7 +301,7 @@ impl Core for HttpCore {
         v["access_token"]
             .as_str()
             .map(str::to_string)
-            .ok_or_else(|| CoreError("token: shape".into()))
+            .ok_or_else(|| CoreError::down("token: shape"))
     }
 
     async fn report(&self, job: &str, report: &RunReport) -> Result<Delivery, CoreError> {
@@ -314,8 +335,8 @@ impl Core for HttpCore {
             .map_err(|e| failed("document", e))?;
         match res.status().as_u16() {
             410 => return Ok(None),
-            s if !res.status().is_success() => {
-                return Err(CoreError(format!("document: HTTP {s}")));
+            _ if !res.status().is_success() => {
+                return Err(self.answered(JOBS_AUDIENCE, "document", res.status()).await);
             }
             _ => {}
         }
@@ -323,13 +344,13 @@ impl Core for HttpCore {
         let v: Value = res
             .json()
             .await
-            .map_err(|_| CoreError("document: shape".into()))?;
+            .map_err(|_| CoreError::down("document: shape"))?;
         match v {
             Value::Object(mut o) => match o.remove("document") {
                 Some(Value::String(d)) => Ok(Some(Document::new(d))),
-                _ => Err(CoreError("document: shape".into())),
+                _ => Err(CoreError::down("document: shape")),
             },
-            _ => Err(CoreError("document: shape".into())),
+            _ => Err(CoreError::down("document: shape")),
         }
     }
 
@@ -338,7 +359,7 @@ impl Core for HttpCore {
             .get(&run_path(job, "source-secrets")?, Some(json!({})))
             .await?;
         let mut s: WireSecrets =
-            serde_json::from_value(v).map_err(|_| CoreError("source secrets: shape".into()))?;
+            serde_json::from_value(v).map_err(|_| CoreError::down("source secrets: shape"))?;
         Ok(s.current
             .into_iter()
             .map(|(name, current)| Credential {
@@ -347,54 +368,5 @@ impl Core for HttpCore {
                 current,
             })
             .collect())
-    }
-}
-
-/// Trino through `trino-client`.
-#[derive(Debug, Clone)]
-pub struct ClientTrino(pub TrinoClient);
-
-fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
-    TrinoFailure {
-        kind: e.kind().to_string(),
-    }
-}
-
-#[async_trait]
-impl Trino for ClientTrino {
-    async fn run(
-        &self,
-        token: &str,
-        sql: &str,
-        extra: &[(String, String)],
-        started: &(dyn for<'q> Fn(&'q str) + Send + Sync),
-    ) -> Result<Answer, TrinoFailure> {
-        let extra: Vec<(&str, &str)> = extra
-            .iter()
-            .map(|(n, v)| (n.as_str(), v.as_str()))
-            .collect();
-        let a = self
-            .0
-            .run(token, sql, &extra, |id| started(id))
-            .await
-            .map_err(|e| failure(&e))?;
-        Ok(Answer {
-            query_id: a.query_id,
-            update_type: a.update_type,
-            columns: a
-                .columns
-                .into_iter()
-                .map(|c| (c.name, c.type_name))
-                .collect(),
-            rows: a.rows,
-        })
-    }
-
-    async fn kill(&self, token: &str, id: &str) -> Result<(), TrinoFailure> {
-        self.0.kill(token, id).await.map_err(|e| failure(&e))
-    }
-
-    async fn ended(&self, token: &str, id: &str) -> Result<bool, TrinoFailure> {
-        self.0.query_ended(token, id).await.map_err(|e| failure(&e))
     }
 }

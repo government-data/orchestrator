@@ -506,6 +506,7 @@
           "description": "Why it was cut, if it did not fail by itself.",
           "enum": [
             "system",
+            "dependency",
             "runner_stopped",
             "runner_restarted",
             "runner_lost",

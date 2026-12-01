@@ -12,10 +12,10 @@
 
 use std::collections::BTreeMap;
 
-use engine_runner::Outcome;
+use engine_runner::{Outcome, RunContext};
 
 use crate::bundle::{Bundle, PlaceholderType};
-use crate::engine::{transient, TrinoEngine};
+use crate::engine::{core_down, TrinoEngine};
 use crate::ports::{Core, Trino};
 
 /// The only kind whose bundle may carry a `text` placeholder.
@@ -87,8 +87,13 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
     /// The literals of `bundle`'s `text` placeholders, the run's document
     /// asked once, and of its `key` placeholders, the findings key from the
     /// run's secrets. Nothing is asked for a bundle without them.
-    pub(crate) async fn texts(&self, job: &str, bundle: &Bundle) -> Result<Texts, Outcome> {
-        let mut texts = self.documents(job, bundle).await?;
+    pub(crate) async fn texts(
+        &self,
+        job: &str,
+        bundle: &Bundle,
+        ctx: &RunContext,
+    ) -> Result<Texts, Outcome> {
+        let mut texts = self.documents(job, bundle, ctx).await?;
         let keys: Vec<&str> = bundle
             .placeholders
             .iter()
@@ -102,7 +107,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             .core
             .credentials(job)
             .await
-            .map_err(|_| transient("core_unavailable"))?;
+            .map_err(|e| core_down(ctx, &e))?;
         let literal = secrets
             .iter()
             .find(|c| c.name == FINDINGS_KEY)
@@ -115,7 +120,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
     }
 
     /// The `text` placeholders' literals: the run's document.
-    async fn documents(&self, job: &str, bundle: &Bundle) -> Result<Texts, Outcome> {
+    async fn documents(
+        &self,
+        job: &str,
+        bundle: &Bundle,
+        ctx: &RunContext,
+    ) -> Result<Texts, Outcome> {
         let names: Vec<&str> = bundle
             .placeholders
             .iter()
@@ -129,7 +139,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             Ok(Some(d)) => d,
             // Given once already: a repeated attempt cannot look it up.
             Ok(None) => return Err(Outcome::failed("document_gone")),
-            Err(_) => return Err(transient("core_unavailable")),
+            Err(e) => return Err(core_down(ctx, &e)),
         };
         let literal = document
             .literal()

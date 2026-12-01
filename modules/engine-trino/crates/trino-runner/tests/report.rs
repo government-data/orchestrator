@@ -187,8 +187,8 @@ async fn a_resumed_attempt_reports_the_earlier_statements_done_without_rows() {
 async fn a_report_is_sent_again_until_the_core_keeps_it() {
     let core = FakeCore::new(bundle(json!([write("a", "INSERT a")])), vec![]);
     *core.answers.lock().unwrap() = vec![
-        Err(CoreError("report: HTTP 503".into())),
-        Err(CoreError("report: HTTP 503".into())),
+        Err(CoreError::answered("report", 503)),
+        Err(CoreError::answered("report", 503)),
     ];
     let (runner, fake, trino) = setup(core.clone());
     trino.on("INSERT a", vec![Script::Count(1)]);
@@ -226,7 +226,7 @@ async fn a_refused_report_fails_a_done_run_and_keeps_a_failed_runs_class() {
 async fn a_core_that_never_answers_fails_the_run_after_five_sends() {
     let core = FakeCore::new(bundle(json!([write("a", "INSERT a")])), vec![]);
     *core.answers.lock().unwrap() = (0..5)
-        .map(|_| Err(CoreError("report: HTTP 503".into())))
+        .map(|_| Err(CoreError::answered("report", 503)))
         .collect();
     let (runner, fake, trino) = setup(core.clone());
     trino.on("INSERT a", vec![Script::Count(1)]);

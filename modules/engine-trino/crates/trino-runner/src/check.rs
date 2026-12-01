@@ -73,7 +73,7 @@ pub fn as_text(rows: &[Vec<Value>]) -> Vec<Vec<Value>> {
 pub struct Class {
     /// The run's error class (`[a-z0-9_]`).
     pub class: &'static str,
-    /// Whether it is cut by the system and may be repeated (from the
+    /// Whether it is cut (Trino did not answer) and may be repeated (from the
     /// statement it reached), or failed for good.
     pub transient: bool,
 }

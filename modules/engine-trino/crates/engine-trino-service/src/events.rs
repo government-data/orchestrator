@@ -49,7 +49,7 @@ impl SilverReports for HttpCore {
         self.call(GRANTS_AUDIENCE, SILVER_READS, Some(report.clone()))
             .await
             .map(|_| ())
-            .map_err(|e| e.0)
+            .map_err(|e| e.what)
     }
 }
 

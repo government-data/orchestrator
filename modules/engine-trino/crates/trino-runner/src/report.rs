@@ -107,7 +107,7 @@ impl Trail {
     }
 
     /// The report of a job that ended so, or `None` if it did not end
-    /// (cut by the system, to be repeated, or cancelled).
+    /// (cut, to be repeated, or cancelled).
     pub(crate) fn report(self, digest: &str, outcome: &Outcome) -> Option<RunReport> {
         if outcome.interruption.is_some() {
             return None;
@@ -146,6 +146,10 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     ctx.log(LogStream::System, &format!("report refused: {why}"));
                     return Self::undelivered(outcome, "report_refused");
                 }
+                Err(e) if e.refused => {
+                    ctx.log(LogStream::System, &format!("report refused: {e}"));
+                    return Self::undelivered(outcome, "report_refused");
+                }
                 Err(_) if attempt < TRIES => {
                     tokio::time::sleep(wait).await;
                     wait = wait.saturating_mul(2);
@@ -161,7 +165,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
     }
 
     /// Sends a values read's rows until the core keeps them, a few times
-    /// while it does not answer; then the run is cut by the system and a
+    /// while it does not answer; then the run is cut and a
     /// repeated attempt reads them again. A refusal fails it for good. No
     /// row reaches a log: only their statement's id and their count.
     async fn post_rows(
@@ -187,11 +191,13 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     ctx.log(LogStream::System, &format!("rows refused: {why}"));
                     return Err(Outcome::failed("rows_refused"));
                 }
-                Err(_) if attempt < TRIES => {
+                Err(e) if e.refused || attempt == TRIES => {
+                    return Err(crate::engine::core_down(ctx, &e));
+                }
+                Err(_) => {
                     tokio::time::sleep(wait).await;
                     wait = wait.saturating_mul(2);
                 }
-                Err(e) => return Err(crate::engine::core_down(ctx, &e)),
             }
         }
         Err(crate::engine::transient("core_unavailable"))

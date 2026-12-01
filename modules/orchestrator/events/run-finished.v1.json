@@ -18,7 +18,7 @@
     "chain_id": { "$ref": "#/$defs/id" },
     "error_class": { "type": "string", "pattern": "^[a-z0-9_]{1,64}$" },
     "interruption": {
-      "enum": ["system", "runner_stopped", "runner_restarted", "runner_lost", "runner_isolated", "low_disk"]
+      "enum": ["system", "dependency", "runner_stopped", "runner_restarted", "runner_lost", "runner_isolated", "low_disk"]
     },
     "started_at": { "type": "string", "format": "date-time" },
     "finished_at": { "type": "string", "format": "date-time" }

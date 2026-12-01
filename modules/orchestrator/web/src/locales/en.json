@@ -104,6 +104,7 @@
     "noLog": "No log lines yet.",
     "interruptions": {
       "system": "The system ended the engine (memory, shutdown)",
+      "dependency": "A service it needs did not answer",
       "runner_stopped": "The runner was stopped",
       "runner_restarted": "The runner restarted",
       "runner_lost": "The runner stopped answering",
