@@ -1,7 +1,7 @@
 import { A, useParams } from "@solidjs/router";
 import { createResource, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { api, type LogLine } from "../api";
-import { formatDateTime, t } from "../i18n";
+import { formatDateTime, formatTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
 import { appendLines, durationText, isOpen, runSeconds } from "./runs";
 import { StateBadge } from "./StateBadge";
@@ -51,19 +51,20 @@ export const RunDetail = () => {
   };
 
   const fact = (label: string, value: () => JSX.Element) => (
-    <div>
-      <dt class="muted">{label}</dt>
+    <>
+      <dt>{label}</dt>
       <dd>{value() || "—"}</dd>
-    </div>
+    </>
   );
 
   return (
     <Page
       title={run.latest?.flow_name ?? t("run.title")}
       subtitle={t("run.subtitle")}
+      back={run.latest && { href: `/runs?flow=${run.latest.flow_id}`, label: t("run.flowRuns") }}
       actions={
         <Show when={run.latest && isOpen(run.latest.state) && !run.latest.cancel_requested}>
-          <button type="button" class="btn btn--danger" disabled={cancelling()} onClick={() => void cancel()}>
+          <button type="button" class="btn btn--danger btn--sm" disabled={cancelling()} onClick={() => void cancel()}>
             {t("run.cancel")}
           </button>
         </Show>
@@ -76,7 +77,7 @@ export const RunDetail = () => {
             <Show when={r().cancel_requested && isOpen(r().state)}>
               <div class="notice notice--info">{t("run.cancelAsked")}</div>
             </Show>
-            <dl class="card facts">
+            <dl class="card details">
               {fact(t("runs.state"), () => <StateBadge state={r().state} />)}
               {fact(t("runs.trigger"), () => t(`runs.triggers.${r().trigger}`, { defaultValue: r().trigger }))}
               {fact(t("runs.attempt"), () => String(r().attempt))}
@@ -94,42 +95,45 @@ export const RunDetail = () => {
               )}
               {fact(t("run.errorClass"), () => r().error_class)}
             </dl>
-            <p>
-              <A class="link" href={`/runs?flow=${r().flow_id}`}>
-                {t("run.flowRuns")}
-              </A>
-              <Show when={r().retry_of}>
-                {" · "}
+            <Show when={r().retry_of}>
+              <p>
                 <A class="link" href={`/runs/${r().retry_of}`}>
                   {t("run.retryOf")}
                 </A>
-              </Show>
-            </p>
+              </p>
+            </Show>
             <Show when={r().counts && Object.keys(r().counts ?? {}).length > 0}>
-              <h2>{t("run.counts")}</h2>
-              <dl class="card facts">
-                <For each={Object.entries(r().counts ?? {})}>
-                  {([k, v]) => fact(k, () => String(v))}
-                </For>
-              </dl>
+              <div class="section">
+                <h2>{t("run.counts")}</h2>
+                <dl class="card details">
+                  <For each={Object.entries(r().counts ?? {})}>
+                    {([k, v]) => fact(k, () => String(v))}
+                  </For>
+                </dl>
+              </div>
             </Show>
           </>
         )}
       </Show>
-      <h2>{t("run.log")}</h2>
-      <Problem error={logError()} />
-      <pre class="card log" aria-live="polite">
-        <Show when={lines().length > 0} fallback={<span class="muted">{t("run.noLog")}</span>}>
-          <For each={lines()}>
-            {(l) => (
-              <div classList={{ "log__err": l.stream === "stderr" }}>
-                <span class="muted">{formatDateTime(l.logged_at)} </span>
-                {l.line}
-              </div>
-            )}
-          </For>
-        </Show>
-      </pre>
+      <div class="section">
+        <h2>{t("run.log")}</h2>
+        <Problem error={logError()} />
+        <div class="log" role="log" aria-live="polite">
+          <Show when={lines().length > 0} fallback={<div class="log__empty">{t("run.noLog")}</div>}>
+            <For each={lines()}>
+              {(l) => (
+                <div class="log-line" classList={{ "log-line--err": l.stream === "stderr" }}>
+                  <span class="log-line__time" title={formatDateTime(l.logged_at)}>
+                    {formatTime(l.logged_at)}
+                  </span>
+                  <span class="log-line__stream">{l.stream.toUpperCase()}</span>
+                  <span class="log-line__text">{l.line}</span>
+                </div>
+              )}
+            </For>
+          </Show>
+        </div>
+      </div>
     </Page>
   );
 };

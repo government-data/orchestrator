@@ -77,7 +77,7 @@ export const Import = () => {
   return (
     <Page title={t("import.title")} subtitle={t("import.subtitle")}>
       <form
-        class="filters"
+        class="toolbar"
         onSubmit={(e) => {
           e.preventDefault();
           void load();
@@ -85,7 +85,7 @@ export const Import = () => {
       >
         <For each={["machine", "engine", "line"] as const}>
           {(key) => (
-            <label class="field">
+            <label class="toolbar__labelled">
               {t(`import.${key}`)}
               <input
                 required
@@ -126,7 +126,7 @@ export const Import = () => {
         {(list) => (
           <>
             <FoundTable found={list()} choices={choices} setChoices={setChoices} />
-            <div class="filters">
+            <div class="toolbar">
               <button
                 type="button"
                 class="btn btn--primary"

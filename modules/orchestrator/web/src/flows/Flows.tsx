@@ -2,10 +2,11 @@ import { A, useSearchParams } from "@solidjs/router";
 import { createResource, createSignal, For, Show } from "solid-js";
 import { api, type Flow } from "../api";
 import { Page, Problem } from "../shell/common";
+import { Icon } from "../shell/icons";
 import { t } from "../i18n";
 import { flowStatus, formatSeconds, searchFlows } from "./flows";
 
-const STATUS_BADGE = { active: "badge--good", paused: "", disabled: "" } as const;
+const STATUS_BADGE = { active: "badge--good", paused: "badge--active", disabled: "" } as const;
 
 /** Every flow the person may see, by folder and words; each can be run now. */
 export const Flows = () => {
@@ -34,25 +35,29 @@ export const Flows = () => {
   return (
     <Page title={t("flows.title")} subtitle={t("flows.subtitle")}>
       <Problem error={folders.error ?? flows.error} />
-      <div class="filters">
-        <label class="field">
-          {t("flows.folder")}
-          <select
-            value={params.folder ?? ""}
-            onChange={(e) => setParams({ folder: e.currentTarget.value || undefined })}
-          >
-            <option value="">{t("flows.allFolders")}</option>
-            <For each={folders.latest ?? []}>{(f) => <option value={f.id}>{f.name}</option>}</For>
-          </select>
-        </label>
-        <label class="field">
-          {t("flows.search")}
-          <input
-            type="search"
-            value={params.q ?? ""}
-            onInput={(e) => setParams({ q: e.currentTarget.value || undefined }, { replace: true })}
-          />
-        </label>
+      <div class="toolbar">
+        <select
+          aria-label={t("flows.folder")}
+          value={params.folder ?? ""}
+          onChange={(e) => setParams({ folder: e.currentTarget.value || undefined })}
+        >
+          <option value="">{t("flows.allFolders")}</option>
+          <For each={folders.latest ?? []}>{(f) => <option value={f.id}>{f.name}</option>}</For>
+        </select>
+        <input
+          class="toolbar__search"
+          type="search"
+          aria-label={t("flows.search")}
+          placeholder={t("flows.searchHint")}
+          value={params.q ?? ""}
+          onInput={(e) => setParams({ q: e.currentTarget.value || undefined }, { replace: true })}
+        />
+        <Show when={flows.latest}>
+          <span class="muted" aria-live="polite">
+            {t("flows.count", { count: shown().length })}
+          </span>
+        </Show>
+        <span class="toolbar__spacer" />
       </div>
       <Show when={started()?.error}>
         <Problem error={started()?.error} />
@@ -75,7 +80,7 @@ export const Flows = () => {
               each={shown()}
               fallback={
                 <tr>
-                  <td colSpan={7} class="muted">
+                  <td colSpan={7} class="empty">
                     {flows.loading ? t("app.loading") : t("flows.none")}
                   </td>
                 </tr>
@@ -92,8 +97,10 @@ export const Flows = () => {
                     </Show>
                   </td>
                   <td>{folderName(flow.folder_id)}</td>
-                  <td class="mono">
-                    {flow.engine} {flow.line}
+                  <td>
+                    <span class="engine">
+                      {flow.engine} {flow.line}
+                    </span>
                   </td>
                   <td class="mono">{flow.kind}</td>
                   <td>{formatSeconds(flow.timeout_secs)}</td>
@@ -103,23 +110,33 @@ export const Flows = () => {
                     </span>
                   </td>
                   <td>
-                    <Show
-                      when={started()?.flow === flow.id && started()?.run}
-                      fallback={
-                        <button
-                          type="button"
-                          class="btn"
-                          disabled={!flow.enabled || pending(flow.id)}
-                          onClick={() => void runNow(flow)}
-                        >
-                          {t("flows.runNow")}
-                        </button>
-                      }
-                    >
-                      <A class="badge badge--active" href={`/runs/${started()?.run}`}>
-                        {t("flows.queued")}
-                      </A>
-                    </Show>
+                    <div class="row-actions">
+                      <Show
+                        when={started()?.flow === flow.id && started()?.run}
+                        fallback={
+                          <button
+                            type="button"
+                            class="icon-btn icon-btn--primary"
+                            classList={{ "icon-btn--busy": pending(flow.id) }}
+                            aria-label={t("flows.runNow")}
+                            title={t("flows.runNow")}
+                            aria-busy={pending(flow.id) ? "true" : undefined}
+                            disabled={!flow.enabled || pending(flow.id)}
+                            onClick={() => void runNow(flow)}
+                          >
+                            <Show when={pending(flow.id)} fallback={<Icon name="play" />}>
+                              <span class="spin">
+                                <Icon name="spinner" />
+                              </span>
+                            </Show>
+                          </button>
+                        }
+                      >
+                        <A class="badge badge--active" href={`/runs/${started()?.run}`}>
+                          {t("flows.queued")}
+                        </A>
+                      </Show>
+                    </div>
                   </td>
                 </tr>
               )}
