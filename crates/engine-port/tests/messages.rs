@@ -54,6 +54,7 @@ fn every_message_round_trips() {
             engine_ref: Some("ref-0".into()),
             last_detail: None,
         }),
+        first_run: Some("run-0".into()),
         variables: BTreeMap::from([("region".into(), json!("north"))]),
     });
     round_trip(&Idle { scan: true });
@@ -233,6 +234,7 @@ fn a_claim_answer_is_a_run_or_an_idle_with_its_scan() {
         lease: "lease-1".into(),
         lease_until: at("2026-11-25T10:02:00Z"),
         resume: None,
+        first_run: None,
         variables: BTreeMap::new(),
     };
     let wire = serde_json::to_value(&run).unwrap();

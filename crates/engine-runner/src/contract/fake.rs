@@ -26,6 +26,8 @@ pub struct FakeRun {
     pub parameters: Value,
     pub attempt: u32,
     pub resume: Option<Resume>,
+    /// The first run of its line, when it repeats one (as the store says).
+    pub first_run: Option<String>,
     pub state: RunState,
     /// The lease of its current claim.
     pub lease: Option<String>,
@@ -113,6 +115,12 @@ impl FakeOrchestrator {
         self.with(|s| {
             s.next += 1;
             let id = format!("run-{}", s.next);
+            let first_run = resume.as_ref().map(|r| {
+                s.runs
+                    .get(&r.previous_run)
+                    .and_then(|p| p.first_run.clone())
+                    .unwrap_or_else(|| r.previous_run.clone())
+            });
             s.runs.insert(
                 id.clone(),
                 FakeRun {
@@ -120,6 +128,7 @@ impl FakeOrchestrator {
                     parameters,
                     attempt,
                     resume,
+                    first_run,
                     state: RunState::Queued,
                     lease: None,
                     cancel_asked: false,
@@ -230,6 +239,7 @@ impl FakeOrchestrator {
             lease,
             lease_until: until(),
             resume: run.resume.clone(),
+            first_run: run.first_run.clone(),
             variables: Default::default(),
         })
     }

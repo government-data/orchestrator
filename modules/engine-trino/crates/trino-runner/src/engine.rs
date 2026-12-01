@@ -227,8 +227,11 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let Some(user) = TrinoUser::of_kind(&run.kind) else {
             return Outcome::failed("kind_not_on_trino");
         };
-        // The core's job is the operator's run (core decision 0090, step 18).
-        let job = run.run.clone();
+        // The core's job is the operator's run (core decision 0090, step
+        // 18), the first of its line for a repetition (ruling 25): a retry
+        // asks for the same pinned bundle, and a job the core keeps by its
+        // id (a rule's test, a page of records) is found again.
+        let job = run.first_run.clone().unwrap_or_else(|| run.run.clone());
         let mut clock = Instant::now();
         let mut lap = |stage: &'static str| {
             ctx.timed(stage, clock.elapsed());

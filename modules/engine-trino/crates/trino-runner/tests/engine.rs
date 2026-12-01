@@ -142,7 +142,9 @@ async fn an_answer_of_another_shape_fails_the_job() {
 #[tokio::test]
 async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing() {
     let p = bundle(json!([write("a", "INSERT a"), write("b", "INSERT b")]));
-    let (runner, fake, trino) = setup(&p, vec![]);
+    let core = FakeCore::new(p, vec![]);
+    let core_asked = std::sync::Arc::clone(&core.asked);
+    let (runner, fake, trino) = setup_with(core);
     trino.on("INSERT a", vec![Script::Count(1)]);
     trino.on(
         "INSERT b",
@@ -154,7 +156,7 @@ async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing(
     assert_eq!(r.error_class.as_deref(), Some("trino_starting"));
     assert_eq!(r.progress_detail.as_deref(), Some("done:1"));
     let resume = Resume {
-        previous_run: first,
+        previous_run: first.clone(),
         engine_ref: r.engine_ref.clone(),
         last_detail: r.progress_detail.clone(),
     };
@@ -162,6 +164,14 @@ async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing(
     let task = runner.claim_once().await.unwrap().unwrap();
     task.await.unwrap();
     assert_eq!(fake.run(&second).unwrap().state, RunState::Succeeded);
+    // The core's job is the first run of the line: the same pinned bundle.
+    let asked: Vec<String> = core_asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.0.clone())
+        .collect();
+    assert_eq!(asked, [first.clone(), first]);
     let seen = trino.seen.lock().unwrap();
     assert_eq!(
         seen.kills,

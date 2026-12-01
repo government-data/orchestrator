@@ -155,6 +155,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "first_run": {
+          "description": "When it repeats another run, the first run of its line: the id a\njob keeps over its repetitions (core decision 0090, ruling 25: a\nretry keeps the run's id and its pinned bundle).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "flow": {
           "type": "string"
         },

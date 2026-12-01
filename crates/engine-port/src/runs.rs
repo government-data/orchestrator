@@ -58,6 +58,11 @@ pub struct Claimed {
     pub lease_until: DateTime<Utc>,
     /// With `continue`, where the run it repeats was.
     pub resume: Option<Resume>,
+    /// When it repeats another run, the first run of its line: the id a
+    /// job keeps over its repetitions (core decision 0090, ruling 25: a
+    /// retry keeps the run's id and its pinned bundle).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_run: Option<String>,
     /// The flow's variables, secret ones opened: for the engine only,
     /// never logged or reported back.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
