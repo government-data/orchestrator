@@ -216,3 +216,34 @@ async fn a_chain_with_steps_that_do_not_hold_is_refused() {
     c.steps.clear();
     assert!(store.start_chain(&c).await.is_err());
 }
+
+#[tokio::test]
+async fn a_core_job_s_last_step_runs_as_the_job() {
+    let db = common::database().await;
+    let store = db.store();
+    let flow = flow(&store).await;
+    let now = at("2026-11-25T10:00:00Z");
+    let job = "6e2acaab-9e9c-4725-98b6-80a9065912eb";
+    let mut c = chain(&flow, &format!("core-job:{job}"), "f1", now);
+    c.steps.remove(0);
+    store.start_chain(&c).await.unwrap().unwrap();
+    store.move_chains(now).await.unwrap();
+    let (first, kind, _) = run_one(&store, now, FinalState::Succeeded).await;
+    assert_eq!(kind, "extract");
+    assert_ne!(first, job, "only the job's own step takes its id");
+    let t = now + Duration::minutes(1);
+    store.move_chains(t).await.unwrap();
+    let (last, kind, _) = run_one(&store, t, FinalState::Succeeded).await;
+    assert_eq!((last.as_str(), kind.as_str()), (job, "evaluate"));
+
+    // Any other origin, or a job id that is not a UUID, keeps its own ids.
+    for origin in ["fire-9", "core-job:not-a-uuid"] {
+        let mut c = chain(&flow, origin, "f1", t);
+        c.steps.drain(..2);
+        store.start_chain(&c).await.unwrap().unwrap();
+        store.move_chains(t).await.unwrap();
+        let (run, _, _) = run_one(&store, t, FinalState::Succeeded).await;
+        assert_ne!(run, job);
+        uuid::Uuid::parse_str(&run).unwrap();
+    }
+}
