@@ -71,8 +71,8 @@
             {
               "name": "${USER}",
               "softMemoryLimit": "100%",
-              "hardConcurrencyLimit": 2,
-              "maxQueued": 10
+              "hardConcurrencyLimit": 4,
+              "maxQueued": 60
             }
           ]
         },
