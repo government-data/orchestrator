@@ -105,6 +105,11 @@ async fn an_expired_lease_is_lost_and_repeated_once() {
         .unwrap();
     assert_eq!((claimed.run.as_str(), claimed.attempt), (again.as_str(), 2));
     assert!(claimed.resume.is_none(), "repeat, not continue");
+    assert_eq!(
+        claimed.first_run.as_deref(),
+        Some(id.as_str()),
+        "a repetition names the first run of its line"
+    );
     assert!(r.attempt < MAX_ATTEMPTS);
 }
 

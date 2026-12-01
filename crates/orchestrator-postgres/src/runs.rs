@@ -136,6 +136,7 @@ impl PgStore {
             lease: c.lease.to_string(),
             lease_until: c.lease_until,
             resume,
+            first_run: r.try_get("first_run")?,
             variables: Default::default(),
         }))
     }
@@ -306,4 +307,9 @@ RETURNING r.id::text, r.flow_id::text, r.kind, r.parameters, r.attempt, r.timeou
           CASE WHEN r.resume THEN r.retry_of::text END AS previous_run,
           (SELECT p.engine_ref FROM runs p WHERE r.resume AND p.id = r.retry_of) AS previous_ref,
           (SELECT p.progress_detail FROM runs p WHERE r.resume AND p.id = r.retry_of)
-              AS previous_detail";
+              AS previous_detail,
+          (WITH RECURSIVE line AS (
+               SELECT p.id, p.retry_of FROM runs p WHERE p.id = r.retry_of
+               UNION ALL
+               SELECT p.id, p.retry_of FROM runs p JOIN line l ON p.id = l.retry_of)
+           SELECT l.id::text FROM line l WHERE l.retry_of IS NULL) AS first_run";
