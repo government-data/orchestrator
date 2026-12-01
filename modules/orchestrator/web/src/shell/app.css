@@ -227,6 +227,7 @@ body {
 @media (max-width: 760px) {
   .admin {
     grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
   }
 
   .sidebar__nav {
