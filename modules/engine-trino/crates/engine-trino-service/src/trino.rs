@@ -8,9 +8,19 @@ use trino_runner::{Answer, Trino, TrinoFailure};
 #[derive(Debug, Clone)]
 pub struct ClientTrino(pub TrinoClient);
 
+/// The error's name and its type (or a refusal's status), never its
+/// message, which may quote a value (core decision 0090, point 7.6).
 fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
+    let detail = match e {
+        trino_client::TrinoError::Failed { error_type, .. } if !error_type.is_empty() => {
+            Some(error_type.clone())
+        }
+        trino_client::TrinoError::Refused(status) => Some(status.to_string()),
+        _ => None,
+    };
     TrinoFailure {
         kind: e.kind().to_string(),
+        detail,
     }
 }
 

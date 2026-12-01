@@ -219,6 +219,8 @@ pub enum Script {
     /// A `DELETE` that removed this many rows.
     Deleted(u64),
     Fail(&'static str),
+    /// A failure with its error type (or a refusal's status).
+    Failed(&'static str, &'static str),
     Wait,
 }
 
@@ -308,12 +310,14 @@ impl Trino for FakeTrino {
                 columns: vec![("rows".into(), "bigint".into())],
                 rows: vec![vec![json!(c)]],
             }),
-            Script::Fail(kind) => Err(TrinoFailure { kind: kind.into() }),
+            Script::Fail(kind) => Err(TrinoFailure::of_kind(kind)),
+            Script::Failed(kind, detail) => Err(TrinoFailure {
+                kind: kind.into(),
+                detail: Some(detail.into()),
+            }),
             Script::Wait => {
                 self.killed.notified().await;
-                Err(TrinoFailure {
-                    kind: "USER_CANCELED".into(),
-                })
+                Err(TrinoFailure::of_kind("USER_CANCELED"))
             }
         }
     }

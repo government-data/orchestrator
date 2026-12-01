@@ -213,6 +213,30 @@ pub trait Core: Send + Sync + 'static {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrinoFailure {
     pub kind: String,
+    /// What else Trino said of it, never its message: a failed
+    /// statement's error type (`USER_ERROR`), or a refusal's HTTP status.
+    pub detail: Option<String>,
+}
+
+impl TrinoFailure {
+    /// A failure known by its kind only.
+    #[must_use]
+    pub fn of_kind(kind: &str) -> Self {
+        Self {
+            kind: kind.into(),
+            detail: None,
+        }
+    }
+
+    /// Its kind, and its detail in brackets when it has one
+    /// (`TABLE_NOT_FOUND (USER_ERROR)`): what a log may say of it.
+    #[must_use]
+    pub fn named(&self) -> String {
+        match &self.detail {
+            Some(d) => format!("{} ({d})", self.kind),
+            None => self.kind.clone(),
+        }
+    }
 }
 
 /// Trino's coordinator.

@@ -145,6 +145,26 @@ async fn a_failed_job_reports_where_it_failed_and_its_class() {
 }
 
 #[tokio::test]
+async fn a_failed_statement_logs_trinos_error_name_and_type_never_its_message() {
+    let core = FakeCore::new(evaluate(), vec![]);
+    let (runner, fake, trino) = setup(core.clone());
+    script(&trino);
+    trino.on(
+        "INSERT 42",
+        vec![Script::Failed("TABLE_NOT_FOUND", "USER_ERROR")],
+    );
+    let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
+    run_one(&runner).await;
+    let r = fake.run(&run).unwrap();
+    assert_eq!(r.error_class.as_deref(), Some("statement_failed"));
+    let lines: Vec<&str> = r.logs.iter().map(|l| l.line.as_str()).collect();
+    assert!(
+        lines.contains(&"statement insert failed: TABLE_NOT_FOUND (USER_ERROR): statement_failed"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_job_cut_by_the_system_is_not_reported() {
     let core = FakeCore::new(evaluate(), vec![]);
     let (runner, fake, trino) = setup(core.clone());
