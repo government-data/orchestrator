@@ -1,11 +1,11 @@
 {
   "app": {
-    "name": "Orquestador",
+    "name": "Orchestrator",
     "language": "Idioma",
     "loading": "Cargando…"
   },
   "nav": {
-    "label": "Orquestador",
+    "label": "Orchestrator",
     "flows": "Flujos",
     "back": "← Quality Data",
     "runs": "Ejecuciones",
