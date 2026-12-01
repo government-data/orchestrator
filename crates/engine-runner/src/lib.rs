@@ -13,7 +13,7 @@ mod metrics;
 mod runner;
 pub mod schedules;
 
-pub use client::{CallError, HttpOrchestrator, Orchestrator};
+pub use client::{CallError, HttpOrchestrator, Orchestrator, PortToken};
 pub use engine::{Engine, EngineError, Outcome, Refused, RunContext, RunRef};
 pub use metrics::{PauseReason, RunnerMetrics, RunnerResult};
 pub use runner::{Ended, FoundDue, Guard, NoGuard, Pause, Runner, FOUND_EVERY};
