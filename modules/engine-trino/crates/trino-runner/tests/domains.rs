@@ -106,10 +106,12 @@ async fn each_domain_is_resolved_and_its_outcome_written_unknown_never_failed() 
         ]),
         ..FakeDns::default()
     });
+    // A domain answered twice is checked and written once.
     let domains = [
         "example.com",
         "example.invalid",
         "example.net",
+        "example.org",
         "example.org",
     ];
     let values = "('example.com', TRUE, 'mx', current_timestamp), \
