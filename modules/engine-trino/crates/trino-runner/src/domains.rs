@@ -178,14 +178,17 @@ async fn resolve_all(
         .collect()
 }
 
-/// The domains of a domains read's answer: its one column's texts, none
-/// with a control character (such a value cannot be a name nor be written).
+/// The domains of a domains read's answer: its one column's texts, each
+/// once, none with a control character (such a value cannot be a name nor
+/// be written).
 fn domains_of(answer: &Answer) -> Vec<String> {
+    let mut seen = std::collections::BTreeSet::new();
     answer
         .rows
         .iter()
         .filter_map(|r| r.first()?.as_str())
         .filter(|d| !d.chars().any(char::is_control))
+        .filter(|d| seen.insert(d.to_string()))
         .map(str::to_string)
         .collect()
 }
