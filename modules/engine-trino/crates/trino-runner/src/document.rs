@@ -75,6 +75,11 @@ impl Texts {
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
+
+    /// A literal the run made itself (a domains read's outcome).
+    pub(crate) fn insert(&mut self, name: String, literal: String) {
+        self.0.insert(name, literal);
+    }
 }
 
 impl std::fmt::Debug for Texts {

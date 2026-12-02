@@ -250,7 +250,7 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         ),
         ("trino", "-", "484")
     );
-    assert_eq!(d.kinds.len(), 18);
+    assert_eq!(d.kinds.len(), 19);
     for kind in [
         "prepare",
         "rule_test",
@@ -259,6 +259,7 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         "query",
         "entity_key",
         "install",
+        "domains",
     ] {
         assert!(d.kinds.iter().any(|k| k.name == kind), "{kind}");
     }
@@ -283,6 +284,7 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
         "query",
         "entity_key",
         "derive",
+        "domains",
     ]
     .iter()
     .map(|k| TrinoUser::of_kind(k).map(TrinoUser::as_str))
@@ -306,7 +308,8 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
             Some("sample"),
             Some("console"),
             Some("lookup"),
-            Some("extract")
+            Some("extract"),
+            Some("domains")
         ]
     );
 }

@@ -144,6 +144,9 @@ pub enum TrinoUser {
     /// One entity key lookup's run (`job_lookup_r<run hex>`): reads the
     /// findings key and gold's `entity_icd` only (ruling 102).
     Lookup,
+    /// Reads its dataset's bronze and silver and writes the checked e-mail
+    /// domains: a `domains` job (core decision 0097).
+    Domains,
     /// `qd-admin`, owner of everything: gold's install only (core decision
     /// 0090, ruling of 2026-12-01 on gap B); the core gives its token only
     /// to a run of a pinned `install` bundle.
@@ -164,6 +167,7 @@ impl TrinoUser {
             Self::Sample => "sample",
             Self::Console => "console",
             Self::Lookup => "lookup",
+            Self::Domains => "domains",
             Self::Admin => "admin",
         }
     }
@@ -188,6 +192,7 @@ impl TrinoUser {
             "query" => Some(Self::Console),
             "entity_key" => Some(Self::Lookup),
             "install" => Some(Self::Admin),
+            "domains" => Some(Self::Domains),
             _ => None,
         }
     }

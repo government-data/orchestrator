@@ -14,13 +14,15 @@
 //! `rules` pool sent at start),
 //! `QD_WORKER_MIN_FREE_BYTES` and `QD_WORKER_MIN_FREE_MEMORY_PCT` (the
 //! guard's minimums), `QD_METRICS_DIR` (where its metrics file
-//! `engine-trino.prom` goes, `off` for none).
+//! `engine-trino.prom` goes, `off` for none). A `domains` job (core
+//! decision 0097) asks the resolvers of `/etc/resolv.conf`.
 
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use engine_runner::{metrics_file, Engine, HttpOrchestrator, Runner, RunnerMetrics};
+use engine_trino_service::dns::UdpResolver;
 use engine_trino_service::{core_from_env, machine_client, setting, setting_or, ClientTrino};
 use trino_client::TrinoClient;
 use trino_runner::{pools, TrinoEngine};
@@ -48,7 +50,8 @@ async fn run() -> Result<(), String> {
         ClientTrino(TrinoClient::new(&setting("TRINO_URL")?, Some(&ca))?),
         &setting("TRINO_VERSION")?,
         concurrency,
-    );
+    )
+    .with_resolver(Arc::new(UdpResolver::from_system()));
     let mut registry = prometheus_client::registry::Registry::default();
     let metrics = RunnerMetrics::register(&engine.descriptor(), &mut registry);
     if let Some(file) = metrics_file("engine-trino", registry) {

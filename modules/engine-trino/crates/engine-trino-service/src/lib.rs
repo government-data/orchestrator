@@ -31,6 +31,7 @@ use trino_runner::{
     TrinoUser,
 };
 
+pub mod dns;
 mod env;
 pub mod events;
 pub mod guard;

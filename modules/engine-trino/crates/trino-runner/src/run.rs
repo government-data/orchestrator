@@ -22,7 +22,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         &self,
         job: &str,
         bundle: &Bundle,
-        (from, mut known, texts): (usize, Known, Texts),
+        (from, mut known, mut texts): (usize, Known, Texts),
         token: &str,
         locks: &mut Locks<'_>,
         trail: &mut Trail,
@@ -31,6 +31,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let total = bundle.statements.len();
         let (mut written, mut skipped) = (0u64, 0u64);
         let mut report_token = None;
+        let mut tally = None;
         // Done by an earlier attempt: their rows are not read again.
         for st in bundle.statements.iter().take(from) {
             trail.push(&st.id, StatementState::Done);
@@ -39,7 +40,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             if let Err(o) = locks.before(i).await {
                 return failed(trail, st, o);
             }
-            match skips(st, &known) {
+            match skips(st, &known).map(|s| s || empty_domains(bundle, st, &texts)) {
                 Ok(false) => {}
                 Ok(true) => {
                     ctx.log(LogStream::System, &format!("statement {} skipped", st.id));
@@ -78,6 +79,17 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             if let Err(o) = learn(bundle, st, &answer, &mut known) {
                 return failed(trail, st, o);
             }
+            if matches!(st.expects, Expects::Domains { .. }) {
+                let clock = Instant::now();
+                let budget = self.dns_budget;
+                let (fills, t) =
+                    crate::domains::check(&self.resolver, (bundle, st), &answer, ctx, budget).await;
+                ctx.timed("dns", clock.elapsed());
+                for (name, rows) in fills {
+                    texts.insert(name, rows);
+                }
+                tally = Some(t);
+            }
             // Before its progress: a repeated attempt reads it again.
             if let Err(o) = self.values(job, st, &answer, ctx).await {
                 return failed(trail, st, o);
@@ -96,6 +108,9 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             ("statements_skipped".into(), skipped),
             ("rows_written".into(), written),
         ]);
+        if let Some(t) = tally {
+            t.counts(&mut counts);
+        }
         // The snapshots the job pinned, for the core's manifest.
         for p in bundle
             .placeholders
@@ -198,12 +213,22 @@ fn skips(st: &Statement, known: &Known) -> Result<bool, Outcome> {
     }
 }
 
+/// Whether `st` writes a domains read's outcome that holds no domain: it
+/// is skipped, as nothing would be written.
+fn empty_domains(bundle: &Bundle, st: &Statement, texts: &Texts) -> bool {
+    bundle
+        .placeholders
+        .iter()
+        .filter(|p| p.kind == PlaceholderType::Domains)
+        .any(|p| st.sql.contains(&format!("{{{{{}}}}}", p.name)) && texts.get(&p.name) == Some(""))
+}
+
 /// A statement's stage in the runner's metrics, by what it answers: a
 /// fixed name, never its id.
 fn stage(expects: &Expects) -> &'static str {
     match expects {
         Expects::Count { .. } => "write",
-        Expects::Rows { .. } => "read",
+        Expects::Rows { .. } | Expects::Domains { .. } => "read",
         Expects::Values { .. } | Expects::Text { .. } => "values",
         Expects::Done => "layout",
     }
@@ -247,6 +272,7 @@ fn learn(
     for (p, from) in bundle
         .placeholders
         .iter()
+        .filter(|p| p.kind != PlaceholderType::Domains)
         .filter_map(|p| Some((p, p.from.as_ref()?)))
         .filter(|(_, from)| from.statement == st.id)
     {

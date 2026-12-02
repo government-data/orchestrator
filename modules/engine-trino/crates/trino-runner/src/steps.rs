@@ -57,6 +57,8 @@ enum Filled {
     Document,
     /// The findings key, from the run's secrets.
     Key,
+    /// A domains read's outcome, from the runner's DNS checks.
+    Domains(usize),
 }
 
 /// The load checks of amendment A1.
@@ -80,9 +82,16 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 Filled::Document
             }
             (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
-            (PlaceholderType::Text | PlaceholderType::Key, _) | (_, None) => {
-                return Err("bad placeholder")
+            (PlaceholderType::Domains, Some(from)) if bundle.kind == crate::domains::DOMAINS => {
+                let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
+                let read = matches!(bundle.statements[source].expects, Expects::Domains { .. });
+                if !read || from.column != "domain" {
+                    return Err("bad placeholder");
+                }
+                Filled::Domains(source)
             }
+            (PlaceholderType::Text | PlaceholderType::Key | PlaceholderType::Domains, _)
+            | (_, None) => return Err("bad placeholder"),
             (_, Some(from)) => {
                 let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
                 if !one_row_with(&bundle.statements[source].expects, &from.column) {
@@ -118,6 +127,15 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 return Err("bad text read");
             }
         }
+        if let Expects::Domains { max_rows } = &st.expects {
+            let bounded = (1..=crate::domains::MAX_DOMAINS).contains(max_rows);
+            let ok = bounded
+                && st.run_as == crate::bundle::RunAs::Job
+                && bundle.kind == crate::domains::DOMAINS;
+            if !ok {
+                return Err("bad domains read");
+            }
+        }
         if let Some(o) = &st.only_if_rows {
             let after = index.get(o.after.as_str()).ok_or("unknown count")?;
             let earlier_count = *after < i && is_count(&bundle.statements[*after].expects);
@@ -132,6 +150,9 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 Some(Filled::Document) if is_values(&st.expects) => {}
                 // The findings key goes only into a write.
                 Some(Filled::Key) if matches!(st.expects, Expects::Count { .. }) => {}
+                // A domains read's outcome goes only into a later write.
+                Some(Filled::Domains(source))
+                    if *source < i && matches!(st.expects, Expects::Count { .. }) => {}
                 _ => return Err("undeclared, later or misplaced token"),
             }
         }

@@ -8,6 +8,7 @@
 mod bundle;
 mod check;
 mod document;
+mod domains;
 mod engine;
 mod locks;
 mod pools;
@@ -22,6 +23,7 @@ pub use bundle::{
 };
 pub use check::{as_text, class, fits, Answer, Class, MAX_TEXT_COLUMNS};
 pub use document::Document;
+pub use domains::{name_check, Lookup, NoResolver, Resolver, MAX_DOMAINS};
 pub use engine::{parameters, TrinoEngine, KINDS};
 pub use pools::{pools, rules_concurrency, rules_kinds, FAIR_BY, RULES_POOL};
 pub use ports::{
