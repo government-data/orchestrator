@@ -15,7 +15,8 @@ use orchestration_model::{EngineName, Interruption, Line};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::bundle::{bundle_kid, Bundle, BundleRefused, Keys, SignedBundle};
+use crate::bundle::{bundle_kid, Bundle, BundleRefused, Expects, Keys, SignedBundle};
+use crate::domains::{NoResolver, Resolver};
 use crate::locks::{give_back, Locks};
 use crate::ports::{Core, CoreError, JobRequest, Trino, TrinoUser};
 use crate::report::Trail;
@@ -25,8 +26,9 @@ use crate::steps::Known;
 /// 66), `rule_test` (ruling 54), `backfill` (ruling 77), `query`, a
 /// person's console statement (rulings 80 and 84), and `entity_key`, a
 /// person's lookup by a typed document (rulings 81, 85 and 102), and
-/// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B).
-pub const KINDS: [&str; 18] = [
+/// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B),
+/// and `domains`, a cut's e-mail domains checked by DNS (core decision 0097).
+pub const KINDS: [&str; 19] = [
     "catalog",
     "install",
     "tables",
@@ -45,6 +47,7 @@ pub const KINDS: [&str; 18] = [
     "reindex",
     "query",
     "entity_key",
+    "domains",
 ];
 
 /// A name the core gives a dataset or a source: `[a-z0-9_]`, 1 to 63.
@@ -73,6 +76,11 @@ pub struct TrinoEngine<C, T> {
     lock_wait: Duration,
     /// Per running run: the job's token and its cancel signal.
     running: Mutex<HashMap<String, (String, Arc<Notify>)>>,
+    /// The DNS a `domains` job asks (core decision 0097); none by default:
+    /// every domain unknown.
+    pub(crate) resolver: Arc<dyn Resolver>,
+    /// How long a `domains` job's lookups may take together.
+    pub(crate) dns_budget: Duration,
 }
 
 impl<C, T> std::fmt::Debug for TrinoEngine<C, T> {
@@ -128,7 +136,23 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             report_wait: crate::report::REPORT_WAIT,
             lock_wait: crate::locks::LOCK_WAIT,
             running: Mutex::new(HashMap::new()),
+            resolver: Arc::new(NoResolver),
+            dns_budget: crate::domains::BUDGET,
         }
+    }
+
+    /// The DNS a `domains` job asks.
+    #[must_use]
+    pub fn with_resolver(mut self, resolver: Arc<dyn Resolver>) -> Self {
+        self.resolver = resolver;
+        self
+    }
+
+    /// How long a `domains` job's lookups may take together (tests).
+    #[must_use]
+    pub fn dns_budget(mut self, budget: Duration) -> Self {
+        self.dns_budget = budget;
+        self
     }
 
     /// Polls a killed query, retries a report and asks again for a lock
@@ -267,8 +291,17 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             Ok(t) => t,
             Err(o) => return o,
         };
-        let (from, known) =
-            Known::parse(run.resume.as_ref().and_then(|r| r.last_detail.as_deref()));
+        // A domains job starts over: its outcome is held in memory only,
+        // and each of its statements can run twice (core decision 0097).
+        let checks_domains = bundle
+            .statements
+            .iter()
+            .any(|s| matches!(s.expects, Expects::Domains { .. }));
+        let (from, known) = if checks_domains {
+            (0, Known::default())
+        } else {
+            Known::parse(run.resume.as_ref().and_then(|r| r.last_detail.as_deref()))
+        };
         let mut trail = Trail::default();
         let held = Arc::default();
         let mut locks = Locks::new(&bundle, ctx, self.lock_wait, Arc::clone(&held));
