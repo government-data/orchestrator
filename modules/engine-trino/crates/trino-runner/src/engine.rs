@@ -1,8 +1,9 @@
 //! The engine `trino` as engine-runner drives it (decision 0011): a run is
 //! a job of the core; its parameters are the job's id and its bundle's
 //! digest. The runner verifies the bundle, then runs its statements in
-//! order, each with the job's token, checking each answer before the next
-//! (core decision 0090, points 2, 6.2 and 7.3).
+//! order, each with the job's token (asked again when it has less than
+//! five minutes left, core decision 0062 point 5), checking each answer
+//! before the next (core decision 0090, points 2, 6.2 and 7.3).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -15,12 +16,13 @@ use orchestration_model::{EngineName, Interruption, Line};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::bundle::{bundle_kid, Bundle, BundleRefused, Expects, Keys, SignedBundle};
+use crate::bundle::{bundle_kid, Bundle, BundleRefused, Expects, Keys, RunAs, SignedBundle};
 use crate::domains::{NoResolver, Resolver};
 use crate::locks::{give_back, Locks};
 use crate::ports::{Core, CoreError, JobRequest, Trino, TrinoUser};
 use crate::report::Trail;
 use crate::steps::Known;
+use crate::tokens::Tokens;
 
 /// The job kinds of core decision 0090 (point 2), with `prepare` (ruling
 /// 66), `rule_test` (ruling 54), `backfill` (ruling 77), `query`, a
@@ -244,6 +246,15 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         Err(transient("previous_query_running"))
     }
 
+    /// `token` is the one a cancel of `run` kills its query with.
+    pub(crate) fn holds(&self, run: &str, token: &str) {
+        self.running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(run.to_string())
+            .and_modify(|e| e.0 = token.to_string());
+    }
+
     async fn job(&self, run: &Claimed, ctx: &RunContext, cancel: &Notify) -> Outcome {
         let Some(request) = Self::request(run) else {
             return Outcome::failed("invalid_parameters");
@@ -271,16 +282,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             Err(o) => return o,
         };
         lap("bundle");
-        let token = match self.core.token(&job, user).await {
+        let mut tokens = Tokens::new(&job, &run.run, user);
+        let token = match self.token_for(&mut tokens, RunAs::Job).await {
             Ok(t) => t,
             Err(e) => return core_down(ctx, &e),
         };
         lap("token");
-        self.running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(run.run.clone())
-            .and_modify(|e| e.0.clone_from(&token));
         if run.resume.as_ref().is_some_and(|r| r.engine_ref.is_some()) {
             if let Err(o) = self.end_previous(run, &token).await {
                 return o;
@@ -306,7 +313,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let held = Arc::default();
         let mut locks = Locks::new(&bundle, ctx, self.lock_wait, Arc::clone(&held));
         let outcome = tokio::select! {
-            o = self.statements(&job, &bundle, (from, known, texts), &token, &mut locks, &mut trail) => o,
+            o = self.statements(&bundle, (from, known, texts), &mut tokens, &mut locks, &mut trail) => o,
             () = cancel.notified() => {
                 give_back(ctx, &held).await;
                 return Outcome::cancelled();

@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -11,8 +12,8 @@ use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 use trino_runner::{
-    digest_hex, Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, Keys,
-    RunReport, SignedBundle, Trino, TrinoFailure, TrinoUser, BUNDLE_TYP,
+    digest_hex, Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, JobToken,
+    Keys, RunReport, SignedBundle, Trino, TrinoFailure, TrinoUser, BUNDLE_TYP,
 };
 
 /// A values read's rows.
@@ -107,6 +108,10 @@ pub struct FakeCore {
     pub bundle_error: Arc<Mutex<Option<CoreError>>>,
     /// What it answers the job's token route instead of a token.
     pub token_error: Arc<Mutex<Option<CoreError>>>,
+    /// How long each token it gives lasts (15 minutes by default).
+    pub token_life: Arc<Mutex<Duration>>,
+    /// The user of each token asked, in order.
+    pub token_asks: Arc<Mutex<Vec<TrinoUser>>>,
 }
 
 impl std::fmt::Debug for FakeCore {
@@ -132,6 +137,8 @@ impl FakeCore {
             row_answers: Arc::default(),
             bundle_error: Arc::default(),
             token_error: Arc::default(),
+            token_life: Arc::new(Mutex::new(Duration::from_secs(900))),
+            token_asks: Arc::default(),
         }
     }
 }
@@ -154,13 +161,18 @@ impl Core for FakeCore {
     async fn keys(&self) -> Result<Keys, CoreError> {
         Ok(keys(&self.key, "k1"))
     }
-    async fn token(&self, _: &str, user: TrinoUser) -> Result<String, CoreError> {
+    async fn token(&self, _: &str, user: TrinoUser) -> Result<JobToken, CoreError> {
         if let Some(e) = self.token_error.lock().unwrap().clone() {
             return Err(e);
         }
-        Ok(match user {
+        self.token_asks.lock().unwrap().push(user);
+        let token = match user {
             TrinoUser::Rules => "job-token".into(),
             other => format!("{}-token", other.as_str()),
+        };
+        Ok(JobToken {
+            token,
+            expires_in: *self.token_life.lock().unwrap(),
         })
     }
     async fn credentials(&self, _: &str) -> Result<Vec<Credential>, CoreError> {
