@@ -25,10 +25,11 @@ use engine_runner::PortToken;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::time::Duration;
 use tokio::sync::Mutex;
 use trino_runner::{
-    Core, CoreError, Credential, Delivery, Document, JobRequest, Keys, RunReport, SignedBundle,
-    TrinoUser,
+    Core, CoreError, Credential, Delivery, Document, JobRequest, JobToken, Keys, RunReport,
+    SignedBundle, TrinoUser,
 };
 
 pub mod dns;
@@ -303,13 +304,16 @@ impl Core for HttpCore {
         Ok(Keys::from_jwks(&v))
     }
 
-    async fn token(&self, job: &str, user: TrinoUser) -> Result<String, CoreError> {
+    async fn token(&self, job: &str, user: TrinoUser) -> Result<JobToken, CoreError> {
         let body = json!({"user": user.as_str()});
         let v = self.get(&run_path(job, "trino-token")?, Some(body)).await?;
-        v["access_token"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| CoreError::down("token: shape"))
+        match (v["access_token"].as_str(), v["expires_in"].as_u64()) {
+            (Some(token), Some(secs)) => Ok(JobToken {
+                token: token.to_string(),
+                expires_in: Duration::from_secs(secs),
+            }),
+            _ => Err(CoreError::down("token: shape")),
+        }
     }
 
     async fn report(&self, job: &str, report: &RunReport) -> Result<Delivery, CoreError> {

@@ -2,6 +2,8 @@
 //! source's secrets) and Trino. Adapters live in the runner's binary; the
 //! tests use fakes.
 
+use std::time::Duration;
+
 use async_trait::async_trait;
 
 use crate::bundle::{Keys, SignedBundle};
@@ -198,6 +200,22 @@ impl TrinoUser {
     }
 }
 
+/// A job's Trino token as the core gives it: the JWT and how long it
+/// lasts from now (the route's `expires_in`).
+#[derive(Clone, PartialEq, Eq)]
+pub struct JobToken {
+    pub token: String,
+    pub expires_in: Duration,
+}
+
+impl std::fmt::Debug for JobToken {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("JobToken")
+            .field("expires_in", &self.expires_in)
+            .finish_non_exhaustive()
+    }
+}
+
 /// What the core did with a run's report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Delivery {
@@ -216,7 +234,7 @@ pub trait Core: Send + Sync + 'static {
     /// The provider's public keys (its JWKS).
     async fn keys(&self) -> Result<Keys, CoreError>;
     /// A Trino token for the job as one of its users.
-    async fn token(&self, job: &str, user: TrinoUser) -> Result<String, CoreError>;
+    async fn token(&self, job: &str, user: TrinoUser) -> Result<JobToken, CoreError>;
     /// The secrets of the source the job reads (none for most kinds).
     async fn credentials(&self, job: &str) -> Result<Vec<Credential>, CoreError>;
     /// The rows of the values read `statement` (ruling 79), kept by the

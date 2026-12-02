@@ -8,29 +8,28 @@ use engine_port::LogStream;
 use engine_runner::{Outcome, RunContext};
 use serde_json::Value;
 
-use crate::bundle::{Bundle, Expects, PlaceholderType, RunAs, Statement};
+use crate::bundle::{Bundle, Expects, PlaceholderType, Statement};
 use crate::check::{class, fits, Answer};
 use crate::document::Texts;
 use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
-use crate::ports::{Core, Trino, TrinoFailure, TrinoUser};
+use crate::ports::{Core, Trino, TrinoFailure};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
+use crate::tokens::Tokens;
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
     pub(crate) async fn statements(
         &self,
-        job: &str,
         bundle: &Bundle,
         (from, mut known, mut texts): (usize, Known, Texts),
-        token: &str,
+        tokens: &mut Tokens<'_>,
         locks: &mut Locks<'_>,
         trail: &mut Trail,
     ) -> Outcome {
         let ctx = locks.ctx;
         let total = bundle.statements.len();
         let (mut written, mut skipped) = (0u64, 0u64);
-        let mut report_token = None;
         let mut tally = None;
         // Done by an earlier attempt: their rows are not read again.
         for st in bundle.statements.iter().take(from) {
@@ -52,16 +51,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 }
                 Err(o) => return failed(trail, st, o),
             }
-            let token = match st.run_as {
-                RunAs::Job => token.to_string(),
-                RunAs::Report => match &report_token {
-                    Some(t) => Clone::clone(t),
-                    None => match self.core.token(job, TrinoUser::Report).await {
-                        Ok(t) => report_token.insert(t).clone(),
-                        Err(e) => return core_down(ctx, &e),
-                    },
-                },
+            // After the locks: waiting for one uses a token's time.
+            let token = match self.token_for(tokens, st.run_as).await {
+                Ok(t) => t,
+                Err(e) => return core_down(ctx, &e),
             };
+            let job = tokens.job();
             let clock = Instant::now();
             let answer = match self.step(job, st, (&known, &texts), &token, ctx).await {
                 Ok(a) => a,
