@@ -149,6 +149,9 @@ pub enum TrinoUser {
     /// Reads its dataset's bronze and silver and writes the checked e-mail
     /// domains: a `domains` job (core decision 0097).
     Domains,
+    /// Reads its dataset's table for the advisors' directory, its values
+    /// to the core: a `directory` job (core decision 0098, ruling 8).
+    Directory,
     /// `qd-admin`, owner of everything: gold's install only (core decision
     /// 0090, ruling of 2026-12-01 on gap B); the core gives its token only
     /// to a run of a pinned `install` bundle.
@@ -170,6 +173,7 @@ impl TrinoUser {
             Self::Console => "console",
             Self::Lookup => "lookup",
             Self::Domains => "domains",
+            Self::Directory => "directory",
             Self::Admin => "admin",
         }
     }
@@ -195,6 +199,7 @@ impl TrinoUser {
             "entity_key" => Some(Self::Lookup),
             "install" => Some(Self::Admin),
             "domains" => Some(Self::Domains),
+            "directory" => Some(Self::Directory),
             _ => None,
         }
     }

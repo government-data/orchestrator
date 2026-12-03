@@ -30,7 +30,7 @@ use crate::tokens::Tokens;
 /// person's lookup by a typed document (rulings 81, 85 and 102), and
 /// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B),
 /// and `domains`, a cut's e-mail domains checked by DNS (core decision 0097).
-pub const KINDS: [&str; 19] = [
+pub const KINDS: [&str; 20] = [
     "catalog",
     "install",
     "tables",
@@ -50,6 +50,9 @@ pub const KINDS: [&str; 19] = [
     "query",
     "entity_key",
     "domains",
+    // The advisors' directory read for the core (core decision 0098,
+    // ruling 8): values reads as its own user, `job_directory_<d>`.
+    "directory",
 ];
 
 /// A name the core gives a dataset or a source: `[a-z0-9_]`, 1 to 63.

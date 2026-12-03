@@ -1,7 +1,7 @@
 {
   "rules": [
     {
-      "pattern": "job:[0-9a-f-]{36}:(rules|report|extract|sample|maint|domains):([a-z][a-z0-9_]{0,62})",
+      "pattern": "job:[0-9a-f-]{36}:(rules|report|extract|sample|maint|domains|directory):([a-z][a-z0-9_]{0,62})",
       "user": "job_$1_$2"
     },
     {
