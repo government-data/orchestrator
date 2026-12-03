@@ -328,3 +328,21 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
     let catalogs = doc["catalogs"].as_array().unwrap();
     assert!(!catalogs.iter().any(|r| r["user"] == ANA));
 }
+
+/// Core decision 0098, ruling 8: the advisors' directory step's own user
+/// reads its dataset's table; its grant is kept like any job user's.
+#[test]
+fn the_directory_steps_user_gets_its_table() {
+    let g = grants(json!([
+        {"subject": "job_directory_advisors", "namespace": "advisors_silver",
+         "tables": ["staff"], "privileges": ["SELECT"]},
+        {"subject": "job_directory_Advisors", "namespace": "advisors_silver",
+         "tables": ["staff"], "privileges": ["SELECT"]}
+    ]));
+    let (doc, _) = document(&g, &[]);
+    let t = tables(&doc);
+    let r = &t[position(&t, "job_directory_advisors", "(staff)")];
+    assert_eq!(r["schema"], "advisors_silver");
+    assert_eq!(r["privileges"], json!(["SELECT"]));
+    assert!(!t.iter().any(|r| r["user"] == "job_directory_Advisors"));
+}

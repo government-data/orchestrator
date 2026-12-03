@@ -128,7 +128,8 @@ pub(crate) fn subject(s: &str) -> Option<Subject> {
     }
     let (kind, name) = rest.split_once('_')?;
     let known = match kind {
-        "rules" | "report" | "extract" | "sample" | "maint" | "source" | "domains" => is_name(name),
+        "rules" | "report" | "extract" | "sample" | "maint" | "source" | "domains"
+        | "directory" => is_name(name),
         // One run's own user (rulings 84 and 102): `r` and the run's 32 hex
         // digits, as Trino's user mapping takes it.
         "console" | "lookup" => is_run(name),
