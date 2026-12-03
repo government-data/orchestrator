@@ -18,8 +18,7 @@ fn every_label_value_is_from_the_fixed_list() {
     m.ended("job", &Ended::Fenced);
     m.stage("job", "bundle", Duration::from_millis(30));
     m.stage("job", "Not-a-stage 1", Duration::from_millis(30));
-    let dir = std::env::temp_dir().join("qo-runner-metrics");
-    let text = logging::metrics::MetricsFile::new("engine-test", &dir, registry).render();
+    let text = logging::metrics::Metrics::new("engine-test", registry).render();
     let samples = logging::metrics::samples(&text).unwrap();
     let ours: Vec<_> = samples
         .iter()

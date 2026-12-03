@@ -86,10 +86,11 @@ pub fn init_logs() {
     logging::init("orchestrator");
 }
 
-/// The metrics file in `QD_METRICS_DIR`, with `registry`; `None` when off.
-#[must_use]
-pub fn metrics_file(
-    registry: prometheus_client::registry::Registry,
-) -> Option<logging::metrics::MetricsFile> {
-    logging::metrics::MetricsFile::from_env("orchestrator", registry)
+/// `registry` served on `QD_METRICS_ADDR` when set (core decision 0102:
+/// `GET /metrics`, mutual TLS with the machine's certificate from
+/// `QD_METRICS_TLS_DIR`, else the machine's directory; `off` plain HTTP for
+/// development only). A failure to listen is logged; the server goes on.
+pub fn serve_metrics(registry: prometheus_client::registry::Registry) {
+    let metrics = std::sync::Arc::new(logging::metrics::Metrics::new("orchestrator", registry));
+    logging::metrics::port::spawn_logged(metrics, settings::machine_dir().into());
 }

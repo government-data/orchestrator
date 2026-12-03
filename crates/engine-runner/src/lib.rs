@@ -18,12 +18,16 @@ pub use engine::{Engine, EngineError, Outcome, Refused, RunContext, RunRef};
 pub use metrics::{PauseReason, RunnerMetrics, RunnerResult};
 pub use runner::{Ended, FoundDue, Guard, NoGuard, Pause, Runner, FOUND_EVERY};
 
-/// The runner's metrics file in `QD_METRICS_DIR`, with `registry`, named
-/// after its engine module (`<module>.prom`); `None` when off.
-#[must_use]
-pub fn metrics_file(
+/// The runner's `registry` served on `QD_METRICS_ADDR` when set (core
+/// decision 0102), its process's series labelled `service` = its engine
+/// module; mutual TLS with the machine's certificate from
+/// `QD_METRICS_TLS_DIR`, else `machine_dir`. A failure to listen is logged;
+/// the runner goes on.
+pub fn serve_metrics(
     module: &str,
     registry: prometheus_client::registry::Registry,
-) -> Option<logging::metrics::MetricsFile> {
-    logging::metrics::MetricsFile::from_env(module, registry)
+    machine_dir: &std::path::Path,
+) {
+    let metrics = std::sync::Arc::new(logging::metrics::Metrics::new(module, registry));
+    logging::metrics::port::spawn_logged(metrics, machine_dir.to_path_buf());
 }

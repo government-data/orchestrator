@@ -8,9 +8,13 @@
 //! `RULES_LISTEN` (default `0.0.0.0:8070`), `RULES_MODULE_GRANTS` (a JSON
 //! file of engine modules' grants; optional), `EVENTS_SECRET_FILE` (the
 //! secret the coordinator's event listener presents; default
-//! `/run/secrets/trino-events-secret`; required).
+//! `/run/secrets/trino-events-secret`; required), `QD_METRICS_ADDR` (its
+//! process's metrics on a labelled port, core decision 0102; unset, none)
+//! and `QD_METRICS_TLS_DIR` (default `QD_MACHINE_DIR`; `off` plain HTTP,
+//! development only).
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use engine_trino_service::events::{self, EventsSecret};
 use engine_trino_service::{core_from_env, machine_client, rules, setting_or};
@@ -27,6 +31,9 @@ async fn main() {
 
 async fn serve() -> Result<(), String> {
     let dir = setting_or("QD_MACHINE_DIR", "/run/qd-node");
+    // Its process's CPU and memory alone: it counts nothing of its own.
+    let metrics = logging::metrics::Metrics::new("engine-trino-rules", Default::default());
+    logging::metrics::port::spawn_logged(Arc::new(metrics), PathBuf::from(&dir));
     let core = core_from_env(machine_client(Path::new(&dir))?)?;
     let file = setting_or("EVENTS_SECRET_FILE", "/run/secrets/trino-events-secret");
     let text = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
