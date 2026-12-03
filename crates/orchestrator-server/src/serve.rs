@@ -171,13 +171,11 @@ async fn core_flow_at_start(store: &PgStore, flow: Option<&str>) -> Result<(), S
     Ok(())
 }
 
-/// The metrics, written to the metrics file when there is one.
+/// The metrics, served on their port when `QD_METRICS_ADDR` names one.
 fn metrics() -> Arc<Metrics> {
     let mut registry = prometheus_client::registry::Registry::default();
     let metrics = Metrics::register(&mut registry);
-    if let Some(file) = crate::metrics_file(registry) {
-        file.spawn();
-    }
+    crate::serve_metrics(registry);
     metrics
 }
 

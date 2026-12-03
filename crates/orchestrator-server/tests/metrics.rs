@@ -1,4 +1,4 @@
-//! The metrics file: after runs end, are lost and the queue fills, every
+//! The metrics: after runs end, are lost and the queue fills, every
 //! label is one of the fixed names, and every label value is from its fixed
 //! list: an engine, line and kind registered, a result, a route template.
 
@@ -48,9 +48,7 @@ async fn every_label_value_is_from_the_fixed_list() {
         Scheduler::new(h.store.clone(), h.clock.clone()).with_metrics(Arc::clone(&metrics));
     scheduler.tick().await.unwrap();
 
-    let dir = std::env::temp_dir().join(format!("qo-metrics-{}", uuid::Uuid::new_v4().simple()));
-    let file = logging::metrics::MetricsFile::new("orchestrator", &dir, registry);
-    let text = file.render();
+    let text = logging::metrics::Metrics::new("orchestrator", registry).render();
     let samples = logging::metrics::samples(&text).unwrap();
     let ours: Vec<_> = samples
         .iter()

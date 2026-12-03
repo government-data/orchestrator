@@ -26,7 +26,7 @@ ring.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 axum.workspace = true
 chrono.workspace = true
-logging.workspace = true
+logging = { workspace = true, features = ["port"] }
 prometheus-client.workspace = true
 serde.workspace = true
 serde_json.workspace = true

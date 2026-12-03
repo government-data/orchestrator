@@ -23,7 +23,7 @@ trino-runner.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 chrono.workspace = true
-logging.workspace = true
+logging = { workspace = true, features = ["port"] }
 prometheus-client.workspace = true
 reqwest.workspace = true
 rustix.workspace = true

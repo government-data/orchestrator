@@ -166,6 +166,11 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["/usr/local/bin/trino-rules"]
+    # Its metrics (core decision 0102): HTTPS on 9464 with the master's
+    # machine certificate, a client certificate of the CA required.
+    labels:
+      - "qd.metrics.port=9464"
+      - "qd.metrics.scheme=https"
     networks: [engine]
     secrets: [oidc-machine-secret, trino-events-secret]
     environment:
@@ -173,6 +178,8 @@ services:
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       RULES_LISTEN: 0.0.0.0:8070
+      QD_METRICS_ADDR: 0.0.0.0:9464
+      QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
@@ -185,6 +192,11 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["/usr/local/bin/trino-job-runner"]
+    # Its metrics (core decision 0102): HTTPS on 9464 with the master's
+    # machine certificate, a client certificate of the CA required.
+    labels:
+      - "qd.metrics.port=9464"
+      - "qd.metrics.scheme=https"
     networks: [engine]
     stop_grace_period: 2m
     secrets: [oidc-machine-secret]
@@ -197,6 +209,8 @@ services:
       TRINO_VERSION: "484"
       TRINO_TIER: ${TRINO_TIER:-s}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
+      QD_METRICS_ADDR: 0.0.0.0:9464
+      QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro

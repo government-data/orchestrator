@@ -154,7 +154,6 @@ async fn end_a_run(store: &PgStore) {
 
 #[tokio::test]
 async fn the_server_starts_serves_and_stops() {
-    std::env::set_var("QD_METRICS_DIR", "off");
     let db = Postgres::default()
         .with_tag("16-alpine")
         .with_container_name(format!("qo-test-{}", uuid::Uuid::new_v4().simple()))
