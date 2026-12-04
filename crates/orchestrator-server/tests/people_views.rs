@@ -137,6 +137,15 @@ async fn each_flow_carries_its_runs_schedules_and_deploy_for_the_list() {
         (Some(2), Some(1))
     );
     assert_eq!(d["deployed"], Value::Null, "never deployed");
+    let (_, one) = call(
+        &app,
+        Method::GET,
+        &format!("/api/v1/flows/{}", daily.id),
+        true,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(one["summary"], d, "one flow carries the same summary");
     let w = of(&weekly.id);
     assert_eq!(w["counts"], json!({}));
     assert_eq!(w["last_run"], Value::Null);

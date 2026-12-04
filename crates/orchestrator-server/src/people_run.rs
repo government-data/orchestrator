@@ -3,19 +3,22 @@
 //!
 //! | Call                            | Does                                     |
 //! | ------------------------------- | ---------------------------------------- |
-//! | `POST /api/v1/flows/{id}/runs`  | queue a run of the flow now, as it is    |
+//! | `POST /api/v1/flows/{id}/runs`  | queue a run of the flow now, as it is or |
+//! |                                 | with `{"parameters": {…}}` over its own  |
 //! | `POST /api/v1/runs/{id}/cancel` | cancel a queued run, or ask a running one |
 
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use orchestration_model::{Flow, Trigger};
+use orchestration_model::{merge_parameters, Flow, Trigger};
 use orchestrator_postgres::{Cancelled, NewRun, StoreError};
-use serde_json::json;
+use serde::Deserialize;
+use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
 use crate::people_views::one;
@@ -28,8 +31,9 @@ pub(crate) fn routes<C: Clock + Clone>(state: Arc<PeopleState<C>>) -> Router {
         .with_state(state)
 }
 
-/// A manual run of `flow` by `person`, with the flow's own parameters.
-fn manual_run<C: Clock>(port: &EnginePort<C>, flow: &Flow, person: Person) -> NewRun {
+/// A manual run of `flow` by `person`, with `over` over the flow's own
+/// parameters.
+fn manual_run<C: Clock>(port: &EnginePort<C>, flow: &Flow, person: Person, over: &Value) -> NewRun {
     NewRun {
         flow_id: flow.id.clone(),
         engine: flow.engine.clone(),
@@ -37,7 +41,7 @@ fn manual_run<C: Clock>(port: &EnginePort<C>, flow: &Flow, person: Person) -> Ne
         cluster: flow.cluster.clone(),
         trigger: Trigger::Manual(person.id),
         fire_at: None,
-        parameters: flow.parameters.clone(),
+        parameters: merge_parameters(&flow.parameters, over),
         timeout_secs: flow.timeout_secs,
         lock_name: None,
         slot_pool: None,
@@ -45,14 +49,47 @@ fn manual_run<C: Clock>(port: &EnginePort<C>, flow: &Flow, person: Person) -> Ne
     }
 }
 
+/// What a run now may carry: parameters over the flow's.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RunBody {
+    #[serde(default)]
+    parameters: Option<Value>,
+}
+
+/// The parameters a run now's body sets (none when it has no body or
+/// `null`); `None` when the body is no such object.
+fn over_parameters(body: &[u8]) -> Option<Value> {
+    if body.iter().all(u8::is_ascii_whitespace) {
+        return Some(Value::Null);
+    }
+    let body: Value = serde_json::from_slice(body).ok()?;
+    if body.is_null() {
+        return Some(Value::Null);
+    }
+    let body: RunBody = serde_json::from_value(body).ok()?;
+    match body.parameters {
+        None => Some(Value::Null),
+        Some(p) if p.is_object() => Some(p),
+        Some(_) => None,
+    }
+}
+
 async fn run_now<C: Clock>(
     State(s): Shared<C>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    body: Bytes,
 ) -> Response {
     let person = match s.people.allow(&headers, RUN_WORKFLOW).await {
         Ok(person) => person,
         Err(refused) => return refused.into_response(),
+    };
+    let Some(over) = over_parameters(&body) else {
+        return error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "parameters: an object of names and values",
+        );
     };
     let flow = match s.port.store.flow(&id).await {
         Ok(Some(flow)) => flow,
@@ -74,7 +111,7 @@ async fn run_now<C: Clock>(
     match s
         .port
         .store
-        .enqueue(&manual_run(&s.port, &flow, person))
+        .enqueue(&manual_run(&s.port, &flow, person, &over))
         .await
     {
         Ok(Some(run)) => {
