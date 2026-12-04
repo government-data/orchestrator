@@ -12,7 +12,6 @@ const PATHS = {
     </>
   ),
   list: () => <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
-  upload: () => <path d="M12 16V4M7 9l5-5 5 5M4 16v4h16v-4" />,
   play: () => <path d="M7 5v14l11-7z" fill="currentColor" stroke="none" />,
   spinner: () => <path d="M12 3a9 9 0 1 0 9 9" />,
   back: () => <path d="M19 12H5M11 18l-6-6 6-6" />,

@@ -145,9 +145,6 @@ export const Flows = () => {
           )}
         </Show>
         <span class="toolbar__spacer" />
-        <A class="btn btn--primary" href="/import">
-          {t("flows.import")}
-        </A>
         <button
           type="button"
           class="icon-btn"
