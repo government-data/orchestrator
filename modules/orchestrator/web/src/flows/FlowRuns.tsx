@@ -250,9 +250,11 @@ const RunTip = (props: { bar: RunBar; left: number; top: number }) => {
               : shortSecs(props.bar.secs!)}
           </dd>
         </Show>
-        <Show when={r().runner ?? r().cluster}>
-          <dt>{t("run.cluster")}</dt>
-          <dd>{r().runner ?? r().cluster}</dd>
+        <dt>{t("run.cluster")}</dt>
+        <dd>{r().cluster ?? t("flows.anyServer")}</dd>
+        <Show when={r().runner}>
+          <dt>{t("run.runner")}</dt>
+          <dd class="mono">{r().runner}</dd>
         </Show>
         <Show when={r().error_class}>
           <dt>{t("run.errorClass")}</dt>

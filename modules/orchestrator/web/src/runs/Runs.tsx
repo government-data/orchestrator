@@ -87,6 +87,7 @@ export const Runs = () => {
               <th>{t("runs.queuedAt")}</th>
               <th>{t("runs.duration")}</th>
               <th>{t("runs.attempt")}</th>
+              <th>{t("run.runner")}</th>
             </tr>
           </thead>
           <tbody>
@@ -94,7 +95,7 @@ export const Runs = () => {
               each={runs.latest?.runs ?? []}
               fallback={
                 <tr>
-                  <td colSpan={6} class="empty">
+                  <td colSpan={7} class="empty">
                     {runs.loading ? t("app.loading") : t("runs.none")}
                   </td>
                 </tr>
@@ -114,6 +115,7 @@ export const Runs = () => {
                   <td>{formatDateTime(run.queued_at)}</td>
                   <td>{durationText(runSeconds(run, Date.now()))}</td>
                   <td>{run.attempt}</td>
+                  <td class="mono">{run.runner ?? <span class="muted">—</span>}</td>
                 </tr>
               )}
             </For>

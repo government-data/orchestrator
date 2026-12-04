@@ -32,7 +32,8 @@ export const RunFacts = (props: { run: Run }) => {
         {fact(t("run.finishedAt"), () => formatDateTime(r().finished_at))}
         {fact(t("runs.duration"), () => durationText(runSeconds(r(), Date.now())))}
         {fact(t("flows.engine"), () => `${r().engine} ${r().line} · ${r().kind}`)}
-        {fact(t("run.cluster"), () => r().cluster ?? r().runner)}
+        {fact(t("run.cluster"), () => r().cluster ?? t("flows.anyServer"))}
+        {fact(t("run.runner"), () => r().runner && <span class="mono">{r().runner}</span>)}
         {fact(t("run.progress"), () =>
           r().progress_fraction === null ? "" : `${Math.round((r().progress_fraction ?? 0) * 100)} %`,
         )}
