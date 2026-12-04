@@ -111,21 +111,21 @@ permissions:
   actions:
     - name: orchestrator:ImportFlows
       description:
-        en: Import the pipelines already on a cluster
-        es: Importar los pipelines que ya están en un clúster
+        en: Import the tasks already on a cluster
+        es: Importar los tasks que ya están en un clúster
     - name: orchestrator:ViewFlows
       description:
-        en: See pipelines, folders, runs and their logs
-        es: Ver los pipelines, las carpetas, las ejecuciones y sus registros
+        en: See tasks, folders, runs and their logs
+        es: Ver los tasks, las carpetas, las ejecuciones y sus registros
     - name: orchestrator:RunWorkflow
       description:
-        en: Run a pipeline now and cancel a run
-        es: Ejecutar un pipeline ahora y cancelar una ejecución
+        en: Run a task now and cancel a run
+        es: Ejecutar un task ahora y cancelar una ejecución
     - name: orchestrator:ManageFlows
       description:
-        en: Edit, pause and resume pipelines and engines
-        es: Editar, pausar y reanudar pipelines y motores
+        en: Edit, pause and resume tasks and engines
+        es: Editar, pausar y reanudar tasks y motores
     - name: orchestrator:ManageSchedules
       description:
-        en: Create, enable, disable and delete a pipeline's schedules
-        es: Crear, activar, desactivar y eliminar las programaciones de un pipeline
+        en: Create, enable, disable and delete a task's schedules
+        es: Crear, activar, desactivar y eliminar las programaciones de un task

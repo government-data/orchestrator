@@ -95,7 +95,7 @@ export const Flows = () => {
     });
 
   return (
-    <Page title={t("flows.title")} subtitle={t("flows.subtitle")}>
+    <Page title={t("flows.title")}>
       <div class="toolbar">
         <Show when={engines().length > 1}>
           <select
