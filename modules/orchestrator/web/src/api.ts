@@ -75,6 +75,27 @@ export interface Flow {
   allow_overlap: boolean;
   paused_at: string | null;
   enabled: boolean;
+  /** What the list shows of it besides the flow (only in the list). */
+  summary?: FlowSummary | null;
+}
+
+/** A flow's runs, schedules and last deploy, for the list. */
+export interface FlowSummary {
+  /** Its runs in each state; a state with none is left out. */
+  counts: Partial<Record<RunState, number>>;
+  last_run: {
+    id: string;
+    state: RunState;
+    queued_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+  } | null;
+  /** The soonest fire of its enabled schedules. */
+  next_run_at: string | null;
+  schedules_active: number;
+  schedules_paused: number;
+  /** What its last deploy left on the cluster. */
+  deployed: { path: string; version: string | null; sha256: string | null; at: string | null } | null;
 }
 
 export const RUN_STATES = [
@@ -136,6 +157,9 @@ export const api = {
   folders: () => call<{ folders: Folder[] }>("GET", "/folders").then((a) => a.folders),
   flows: (folder?: string) =>
     call<{ flows: Flow[] }>("GET", `/flows${query({ folder })}`).then((a) => a.flows),
+  /** Pauses a flow (its schedules do not fire) or resumes it. */
+  pauseFlow: (flow: string, paused: boolean) =>
+    call<unknown>(paused ? "PUT" : "DELETE", `/flows/${encodeURIComponent(flow)}/pause`),
   runNow: (flow: string) =>
     call<{ run: string }>("POST", `/flows/${encodeURIComponent(flow)}/runs`).then((a) => a.run),
   runs: (f: RunFilter) => call<{ total: number; runs: Run[] }>("GET", `/runs${query({ ...f })}`),
