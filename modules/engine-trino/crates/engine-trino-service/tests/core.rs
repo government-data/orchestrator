@@ -31,7 +31,7 @@ async fn core() -> HttpCore {
             }),
         )
         .route(
-            "/oauth/jwks",
+            "/api/internal/quality/v1/jwks",
             get(|| async {
                 Json(json!({"keys": [{"kty": "EC", "crv": "P-256", "kid": "k1",
                 "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",

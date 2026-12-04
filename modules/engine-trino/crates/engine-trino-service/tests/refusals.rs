@@ -41,7 +41,7 @@ async fn core(stand: Stand) -> HttpCore {
             }),
         )
         .route(
-            "/oauth/jwks",
+            "/api/internal/quality/v1/jwks",
             get(|State(s): State<Stand>| async move { (next(&s.jwks), Json(json!({"keys": []}))) }),
         )
         .route(

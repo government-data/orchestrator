@@ -100,7 +100,8 @@ pub async fn serve(
         .with_sealer(Arc::new(settings.sealer))
         .with_metrics(Arc::clone(&metrics));
     let modules = HttpModuleList::new(http.clone(), base, Arc::clone(&token));
-    let schedules = HttpCoreSchedules::new(http.clone(), base, token);
+    // The schedules are the quality module's (core decision 0107).
+    let schedules = HttpCoreSchedules::new(http.clone(), &settings.quality_base, token);
     let scheduler = Scheduler::new(store.clone(), SystemClock)
         .with_modules(Arc::new(modules))
         .with_core_schedules(Arc::new(schedules))

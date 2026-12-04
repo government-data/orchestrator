@@ -48,13 +48,28 @@ pub fn machine_client_credentials() -> Result<MachineClient, String> {
     })
 }
 
-/// The core from the environment: `CORE_URL`, `QD_OIDC_ISSUER` and the
-/// machine client, over `http`.
+/// The quality module's job routes from the environment (core decision
+/// 0107: quality left the core): `QUALITY_URL`, or the quality module's
+/// prefix on the core's host (`CORE_URL` with `/modules/quality` for its
+/// `/api`); `QD_OIDC_ISSUER` and the machine client, over `http`.
 pub fn core_from_env(http: reqwest::Client) -> Result<HttpCore, String> {
+    let base = match setting("QUALITY_URL") {
+        Ok(url) => url,
+        Err(_) => quality_url(&setting("CORE_URL")?),
+    };
     Ok(HttpCore::new(
         http,
-        &setting("CORE_URL")?,
+        &base,
         &setting("QD_OIDC_ISSUER")?,
         machine_client_credentials()?,
     ))
+}
+
+/// The quality module's prefix on the internal entry point of the core at
+/// `core` (`https://<master>/api`): `https://<master>/modules/quality`.
+#[must_use]
+pub fn quality_url(core: &str) -> String {
+    let core = core.trim_end_matches('/');
+    let host = core.strip_suffix("/api").unwrap_or(core);
+    format!("{host}/modules/quality")
 }

@@ -105,6 +105,7 @@ fn settings(db_port: u16, core: &str, listen: std::net::SocketAddr) -> Settings 
             secret: "not-a-real-secret".into(),
         },
         core_base: core.into(),
+        quality_base: core.into(),
         sealer: Sealer::from_file_content("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap(),
         listen,
         core_flow: None,
