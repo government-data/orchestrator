@@ -1,0 +1,232 @@
+/* The pieces of a flow's row, as the previous orchestrator web's «Data
+   workflows»: its engine, its runs' circles, the icons with a bubble on
+   hover (the path, the version, the last and next run), and the row's
+   actions. */
+
+/* A flow's engine: its icon and its name. */
+.flow-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--space-2) 2px 4px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--color-muted-soft);
+  color: var(--color-text);
+  vertical-align: middle;
+}
+
+.flow-engine img,
+.flow-engine svg {
+  flex: none;
+}
+
+/* Each state's colour, for its circle and the last run's clock. */
+.run-tone--succeeded {
+  --run-color: var(--color-success);
+}
+
+.run-tone--failed,
+.run-tone--lost {
+  --run-color: var(--color-danger);
+}
+
+.run-tone--timed_out,
+.run-tone--cancelled {
+  --run-color: var(--color-warn);
+}
+
+.run-tone--running {
+  --run-color: var(--color-accent);
+}
+
+.run-tone--queued {
+  --run-color: var(--color-muted);
+}
+
+/* The runs by state in circles: the border
+   and the number in the state's colour; at zero, grey and empty. */
+.circles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.circle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--run-color);
+  background: var(--color-surface);
+  color: var(--run-color);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.circle--zero {
+  border-color: var(--color-border);
+  color: transparent;
+}
+
+.circle--link:hover,
+.circle--link:focus-visible {
+  background: color-mix(in srgb, var(--run-color) 15%, var(--color-surface));
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--run-color) 35%, transparent);
+}
+
+/* The circles and, below, the clocks. */
+.flow-runs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.flow-runs__clocks {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: -3px;
+}
+
+/* An icon that says something on hover or focus (Track). */
+.track {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: help;
+}
+
+.track:hover,
+.track:focus-visible {
+  background: var(--color-muted-soft);
+  color: var(--color-accent);
+}
+
+.track:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.track--off {
+  color: var(--color-muted);
+  opacity: 0.45;
+}
+
+.track--tone,
+.track--tone:hover,
+.track--tone:focus-visible {
+  color: var(--run-color);
+}
+
+.track--tone:hover,
+.track--tone:focus-visible {
+  background: color-mix(in srgb, var(--run-color) 12%, transparent);
+}
+
+.track--copy {
+  cursor: copy;
+}
+
+.track--small {
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  vertical-align: middle;
+  color: var(--color-muted);
+}
+
+.track__bubble {
+  position: fixed;
+  z-index: 1000;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.track__bubble strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.track__foot {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--color-muted);
+}
+
+/* A path in the bubble: on a single line, as wide as needed. */
+.track__bubble--line {
+  max-width: calc(100vw - 16px);
+  white-space: nowrap;
+}
+
+/* A flow's name on one line, cut at the start if it does not fit (what
+   differs is usually at the end); the inner `dir="ltr"` keeps the order. */
+.flow-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.flow-name__link {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 18rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.flow-name .track {
+  flex: none;
+}
+
+.row--disabled td {
+  opacity: 0.6;
+}
+
+.row-actions {
+  flex-wrap: nowrap;
+}
+
+.icon-btn--danger {
+  color: var(--color-danger);
+  border-color: var(--color-danger-soft);
+  background: var(--color-danger-soft);
+}
+
+.icon-btn--danger:hover:not(:disabled) {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+/* The bar to pause or resume the flows chosen. */
+.batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}

@@ -16,6 +16,24 @@ const PATHS = {
   play: () => <path d="M7 5v14l11-7z" fill="currentColor" stroke="none" />,
   spinner: () => <path d="M12 3a9 9 0 1 0 9 9" />,
   back: () => <path d="M19 12H5M11 18l-6-6 6-6" />,
+  stop: () => <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" stroke="none" />,
+  pause: () => <path d="M9 6v12M15 6v12" />,
+  resume: () => <path d="M8 5v14l11-7z" />,
+  log: () => (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3v5h5M9 13h6M9 17h6M9 9h2" />
+    </>
+  ),
+  details: () => (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11v6M12 7.5v.5" />
+    </>
+  ),
+  refresh: () => <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />,
+  copy: () => <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
+  check: () => <path d="M5 12l5 5 9-10" />,
 } satisfies Record<string, () => JSX.Element>;
 
 export type IconName = keyof typeof PATHS;
