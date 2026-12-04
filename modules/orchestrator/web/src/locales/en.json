@@ -152,7 +152,8 @@
       "runner_isolated": "The runner lost the orchestrator",
       "low_disk": "The runner's disk was too full"
     },
-    "flow": "The task"
+    "flow": "The task",
+    "runner": "Run by"
   },
   "flow": {
     "run": "Run",

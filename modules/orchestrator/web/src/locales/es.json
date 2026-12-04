@@ -152,7 +152,8 @@
       "runner_isolated": "El ejecutor perdió el orquestador",
       "low_disk": "El disco del ejecutor estaba demasiado lleno"
     },
-    "flow": "El task"
+    "flow": "El task",
+    "runner": "Ejecutado por"
   },
   "flow": {
     "run": "Ejecutar",
