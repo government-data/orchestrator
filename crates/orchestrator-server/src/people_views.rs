@@ -6,7 +6,7 @@
 //! | `GET /api/v1/folders`     | the folders, by name                     |
 //! | `GET /api/v1/flows`       | the flows, of a `folder` or all, by name, |
 //! |                           | each with its `summary` for the list     |
-//! | `GET /api/v1/flows/{id}`  | one flow                                 |
+//! | `GET /api/v1/flows/{id}`  | one flow, with its `summary`             |
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -140,7 +140,19 @@ async fn flow<C: Clock>(
     if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
         return refused.into_response();
     }
-    one(s.port.store.flow(&id).await, "flow", |flow| {
-        Json(flow).into_response()
-    })
+    let flow = match s.port.store.flow(&id).await {
+        Ok(Some(flow)) => flow,
+        Ok(None) | Err(StoreError::Invalid(_)) => return not_found("flow"),
+        Err(e) => return failed(&e),
+    };
+    let summary = match s.port.store.flow_summaries(Some(&flow.folder_id)).await {
+        Ok(all) => all
+            .iter()
+            .find(|sum| sum.flow_id == flow.id)
+            .map_or(Value::Null, summary_json),
+        Err(e) => return failed(&e),
+    };
+    let mut flow = json!(flow);
+    flow["summary"] = summary;
+    Json(flow).into_response()
 }

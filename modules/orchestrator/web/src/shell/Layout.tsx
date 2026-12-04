@@ -3,10 +3,10 @@ import { For, type ParentComponent } from "solid-js";
 import { LANGS, lang, setLang, t } from "../i18n";
 import { Icon, type IconName } from "./icons";
 
-/** The screens' menu (the routes in App.tsx). */
+/** The screens' menu (the routes in App.tsx); a flow's runs are in its
+ * page, and every run is still at `/runs`. */
 const NAV: { path: string; key: string; icon: IconName }[] = [
   { path: "/flows", key: "nav.flows", icon: "flows" },
-  { path: "/runs", key: "nav.runs", icon: "list" },
   { path: "/import", key: "nav.import", icon: "upload" },
 ];
 

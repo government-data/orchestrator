@@ -9,7 +9,7 @@ use common::harness;
 use common::people::{call, people_app, people_app_on, refused_each_way};
 use orchestrator_postgres::RunFilter;
 use orchestrator_server::{EnginePort, RUN_WORKFLOW, VIEW_FLOWS};
-use serde_json::Value;
+use serde_json::{json, Value};
 
 const NO_ID: &str = "00000000-0000-0000-0000-000000000000";
 
@@ -134,4 +134,34 @@ async fn the_cores_flow_is_not_run_by_a_person() {
     let (status, _) = call(&app, Method::POST, &uri, true, Value::Null).await;
     assert_eq!(status, StatusCode::CONFLICT);
     assert!(runs(&h).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_person_runs_a_flow_with_other_parameters() {
+    let h = harness().await;
+    h.register().await;
+    let flow = h.flow("daily").await;
+    let (app, core) = people_app(&h);
+    core.holds(&[RUN_WORKFLOW]);
+    let uri = format!("/api/v1/flows/{}/runs", flow.id);
+
+    let (status, _) = call(&app, Method::POST, &uri, true, json!({"parameters": 3})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "not an object");
+    let (status, _) = call(&app, Method::POST, &uri, true, json!({"other": {}})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "an unknown field");
+    let (status, queued) = call(
+        &app,
+        Method::POST,
+        &uri,
+        true,
+        json!({"parameters": {"day": "2026-12-01"}}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED);
+    let parameters: Value = sqlx::query_scalar("SELECT parameters FROM runs WHERE id = $1::uuid")
+        .bind(queued["run"].as_str().unwrap())
+        .fetch_one(h.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(parameters, json!({"day": "2026-12-01"}));
 }

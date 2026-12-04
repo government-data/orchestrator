@@ -8,7 +8,6 @@
     "label": "Orchestrator",
     "flows": "Flows",
     "back": "← Quality Data",
-    "runs": "Runs",
     "import": "Import"
   },
   "signIn": {
@@ -61,7 +60,6 @@
       "paused": "Paused",
       "disabled": "Disabled"
     },
-    "seeRuns": "See its runs",
     "seeThem": "see them",
     "path": "Path",
     "anyServer": "Any",
@@ -93,7 +91,8 @@
     "selected_other": "{{count}} chosen",
     "pauseSelected": "Pause",
     "resumeSelected": "Resume",
-    "clearSelection": "Clear the selection"
+    "clearSelection": "Clear the selection",
+    "details": "See the workflow"
   },
   "pager": {
     "label": "Pages",
@@ -144,9 +143,7 @@
     "progress": "Progress",
     "interruption": "Interrupted",
     "errorClass": "Error",
-    "flowRuns": "The flow's runs",
     "retryOf": "The run it repeats",
-    "counts": "Counts",
     "log": "Log",
     "noLog": "No log lines yet.",
     "interruptions": {
@@ -157,7 +154,8 @@
       "runner_lost": "The runner stopped answering",
       "runner_isolated": "The runner lost the orchestrator",
       "low_disk": "The runner's disk was too full"
-    }
+    },
+    "flow": "The workflow"
   },
   "import": {
     "title": "Import",
@@ -206,5 +204,60 @@
       "already_imported": "already imported",
       "name_taken": "that name is taken in the folder"
     }
+  },
+  "flow": {
+    "run": "Run",
+    "runHelp": "Run now with the workflow's variables",
+    "runWith": "With other variables…",
+    "runWithHelp": "Run with other variables over the workflow's",
+    "runWithText": "These variables go over the workflow's for this run only. A JSON value (5, true, {…}) is taken as such; anything else, as text.",
+    "variableName": "Name",
+    "variableValue": "Value of {{name}}",
+    "variableValueHint": "Value",
+    "addVariable": "Add variable",
+    "removeVariable": "Remove",
+    "cancel": "Cancel",
+    "stop": "Stop",
+    "stopHelp_one": "Stop the open run",
+    "stopHelp_other": "Stop the {{count}} open runs",
+    "pause": "Pause",
+    "pauseHelp": "Pause the workflow: its schedules do not fire",
+    "resume": "Resume",
+    "resumeHelp": "Resume the workflow: its schedules fire again",
+    "versionHelp": "See what its last deploy left",
+    "noDeploy": "No deploy: the workflow has no recorded version.",
+    "deployed": "Deployed",
+    "description": "Description",
+    "timeout": "Timeout",
+    "overlap": "Overlap",
+    "overlapYes": "May start while another is still open",
+    "overlapNo": "Waits for the previous one to end",
+    "variables": "Variables",
+    "runs": "Runs",
+    "schedules": "Schedules",
+    "view": "View",
+    "chart": "Chart",
+    "refresh": "Refresh",
+    "noRuns": "It has not run yet.",
+    "successfulOf": "successful out of {{count}}",
+    "typical": "Typical duration",
+    "failingStreak": "Failing in the last {{count}}",
+    "colours": "Colours",
+    "waitingRunner": "waiting for a runner",
+    "runningFor": "running for {{duration}}",
+    "clickForLog": "Click to see its log below",
+    "when": "When",
+    "zone": "Zone",
+    "nextFire": "Next",
+    "lastFire": "Last",
+    "trigger": "Trigger",
+    "noSchedules": "No schedules: it runs only when someone runs it.",
+    "pausedNoFire": "Does not fire: the workflow is paused",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "keptByCore": "Core's",
+    "keptByCoreHelp": "The core keeps it: only the core changes it",
+    "runOf": "Run of {{date}}",
+    "openRun": "Open on its page"
   }
 }
