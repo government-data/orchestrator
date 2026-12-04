@@ -305,7 +305,7 @@ const FlowRow = (props: {
   const sum = () => f().summary ?? null;
   const last = () => sum()?.last_run ?? null;
   const open = () => lastOpen(f());
-  const runsOf = () => `/runs?flow=${f().id}`;
+  const page = () => `/flows/${f().id}`;
   const runLabel = () =>
     !f().enabled
       ? t("flows.disabledFlow")
@@ -326,7 +326,7 @@ const FlowRow = (props: {
       </td>
       <td>
         <div class="flow-name">
-          <A class="link flow-name__link" href={runsOf()} title={f().description || f().name}>
+          <A class="link flow-name__link" href={page()} title={f().description || f().name}>
             <span dir="ltr">{f().name}</span>
           </A>
           <Show when={flowStatus(f()) !== "active"}>
@@ -384,7 +384,7 @@ const FlowRow = (props: {
       </td>
       <td>
         <div class="flow-runs">
-          <RunCircles counts={sum()?.counts ?? {}} href={(s) => `${runsOf()}&state=${s}`} />
+          <RunCircles counts={sum()?.counts ?? {}} href={(s) => `${page()}?state=${s}`} />
           <span class="flow-runs__clocks">
             <Track
               label={t("flows.lastRun")}
@@ -472,9 +472,9 @@ const FlowRow = (props: {
           <RowLink
             icon="log"
             label={t("flows.lastLog")}
-            href={last() ? `/runs/${last()!.id}` : null}
+            href={last() ? `${page()}?run=${last()!.id}` : null}
           />
-          <RowLink icon="details" label={t("flows.seeRuns")} href={runsOf()} />
+          <RowLink icon="details" label={t("flows.details")} href={page()} />
         </div>
       </td>
     </tr>

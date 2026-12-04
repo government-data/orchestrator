@@ -34,6 +34,21 @@ const PATHS = {
   refresh: () => <path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7" />,
   copy: () => <path d="M9 9h11v11H9zM5 15H4V4h11v1" />,
   check: () => <path d="M5 12l5 5 9-10" />,
+  chart: () => <path d="M3 20h18M6 20v-7M10 20V6M14 20v-9M18 20V9" />,
+  clock: () => (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </>
+  ),
+  branch: () => (
+    <>
+      <circle cx="6" cy="5" r="2" />
+      <circle cx="6" cy="19" r="2" />
+      <circle cx="18" cy="7" r="2" />
+      <path d="M6 7v10M18 9c0 5-6 4-11.2 8.5" />
+    </>
+  ),
 } satisfies Record<string, () => JSX.Element>;
 
 export type IconName = keyof typeof PATHS;

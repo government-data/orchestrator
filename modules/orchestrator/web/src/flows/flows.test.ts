@@ -19,6 +19,7 @@ const flow = (over: Partial<Flow>): Flow => ({
   line: "-",
   kind: "k",
   cluster: null,
+  parameters: {},
   timeout_secs: 60,
   allow_overlap: false,
   paused_at: null,

@@ -71,6 +71,8 @@ export interface Flow {
   line: string;
   kind: string;
   cluster: string | null;
+  /** Its default parameters (`{"name": value}`). */
+  parameters: Record<string, unknown>;
   timeout_secs: number;
   allow_overlap: boolean;
   paused_at: string | null;
@@ -146,6 +148,22 @@ export interface RunFilter {
   offset: number;
 }
 
+/** A flow's schedule: a cron (or a trigger) in a zone. */
+export interface Schedule {
+  id: string;
+  flow_id: string;
+  cron: string;
+  timezone: string;
+  trigger: unknown;
+  parameters: Record<string, unknown>;
+  timeout_secs: number | null;
+  enabled: boolean;
+  next_fire_at: string | null;
+  last_fire_at: string | null;
+  /** The core keeps it: only the core changes it. */
+  kept_by_core: boolean;
+}
+
 export interface LogLine {
   seq: number;
   stream: string;
@@ -160,8 +178,18 @@ export const api = {
   /** Pauses a flow (its schedules do not fire) or resumes it. */
   pauseFlow: (flow: string, paused: boolean) =>
     call<unknown>(paused ? "PUT" : "DELETE", `/flows/${encodeURIComponent(flow)}/pause`),
-  runNow: (flow: string) =>
-    call<{ run: string }>("POST", `/flows/${encodeURIComponent(flow)}/runs`).then((a) => a.run),
+  flow: (id: string) => call<Flow>("GET", `/flows/${encodeURIComponent(id)}`),
+  /** Queues a run now, with `parameters` over the flow's own. */
+  runNow: (flow: string, parameters?: Record<string, unknown>) =>
+    call<{ run: string }>(
+      "POST",
+      `/flows/${encodeURIComponent(flow)}/runs`,
+      parameters ? { parameters } : undefined,
+    ).then((a) => a.run),
+  schedules: (flow: string) =>
+    call<{ schedules: Schedule[] }>("GET", `/flows/${encodeURIComponent(flow)}/schedules`).then(
+      (a) => a.schedules,
+    ),
   runs: (f: RunFilter) => call<{ total: number; runs: Run[] }>("GET", `/runs${query({ ...f })}`),
   run: (id: string) => call<Run>("GET", `/runs/${encodeURIComponent(id)}`),
   runLog: (id: string, after: number) =>
