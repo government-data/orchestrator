@@ -15,6 +15,7 @@ import {
   searchFlows,
   STATUS_FILTERS,
   versionText,
+  hasVersions,
 } from "./flows";
 
 type Params = { engine?: string; folder?: string; status?: string; q?: string };
@@ -47,6 +48,8 @@ export const Flows = () => {
       engineLabel(a).localeCompare(engineLabel(b)),
     ),
   );
+  // The version column, only when some task's engine has versions.
+  const versions = createMemo(() => (flows.latest ?? []).some((f) => hasVersions(f.engine)));
   const shown = createMemo(() =>
     searchFlows(flows.latest ?? [], folders.latest ?? [], params.q ?? "").filter(
       (f) =>
@@ -192,7 +195,9 @@ export const Flows = () => {
               <th>{t("flows.engine")}</th>
               <th>{t("flows.folder")}</th>
               <th>{t("flows.server")}</th>
-              <th>{t("flows.version")}</th>
+              <Show when={versions()}>
+                <th>{t("flows.version")}</th>
+              </Show>
               <th>{t("flows.runs")}</th>
               <th />
             </tr>
@@ -202,7 +207,7 @@ export const Flows = () => {
               each={shown()}
               fallback={
                 <tr>
-                  <td colSpan={8} class="empty">
+                  <td colSpan={versions() ? 8 : 7} class="empty">
                     <Show
                       when={!flows.loading || flows.latest}
                       fallback={t("app.loading")}
@@ -222,6 +227,7 @@ export const Flows = () => {
                 <FlowRow
                   flow={flow}
                   folder={folderName(flow.folder_id)}
+                  versions={versions()}
                   selected={selected().has(flow.id)}
                   onSelect={(on) => select([flow.id], on)}
                   busy={busy}
@@ -291,6 +297,8 @@ const RowLink = (props: { icon: IconName; label: string; href?: string | null })
 const FlowRow = (props: {
   flow: Flow;
   folder: string;
+  /** The version column is shown. */
+  versions: boolean;
   selected: boolean;
   onSelect: (on: boolean) => void;
   busy: (key: string) => boolean;
@@ -356,29 +364,31 @@ const FlowRow = (props: {
       </td>
       <td>{props.folder}</td>
       <td>{f().cluster ?? <span class="muted">{t("flows.anyServer")}</span>}</td>
-      <td>
-        <Track
-          label={versionText(f()) ? `${t("flows.version")} ${versionText(f())}` : t("flows.noVersion")}
-          off={!versionText(f())}
-          copy={sum()?.deployed?.sha256 ?? versionText(f())}
-          text={
-            <>
-              <strong>{t("flows.version")}</strong>
-              <Show when={versionText(f())} fallback={<span class="muted">{t("flows.noVersion")}</span>}>
-                {(v) => <span class="mono">{v()}</span>}
-              </Show>
-              <Show when={sum()?.deployed?.sha256}>
-                {(sha) => <div class="mono muted">{sha().slice(0, 16)}…</div>}
-              </Show>
-              <Show when={sum()?.deployed?.at}>
-                {(at) => <div class="muted">{t("flows.deployedAt", { date: formatDateTime(at()) })}</div>}
-              </Show>
-            </>
-          }
-        >
-          <ListIcon which="version" />
-        </Track>
-      </td>
+      <Show when={props.versions}>
+        <td>
+          <Track
+            label={versionText(f()) ? `${t("flows.version")} ${versionText(f())}` : t("flows.noVersion")}
+            off={!versionText(f())}
+            copy={sum()?.deployed?.sha256 ?? versionText(f())}
+            text={
+              <>
+                <strong>{t("flows.version")}</strong>
+                <Show when={versionText(f())} fallback={<span class="muted">{t("flows.noVersion")}</span>}>
+                  {(v) => <span class="mono">{v()}</span>}
+                </Show>
+                <Show when={sum()?.deployed?.sha256}>
+                  {(sha) => <div class="mono muted">{sha().slice(0, 16)}…</div>}
+                </Show>
+                <Show when={sum()?.deployed?.at}>
+                  {(at) => <div class="muted">{t("flows.deployedAt", { date: formatDateTime(at()) })}</div>}
+                </Show>
+              </>
+            }
+          >
+            <ListIcon which="version" />
+          </Track>
+        </td>
+      </Show>
       <td>
         <div class="flow-runs">
           <RunCircles counts={sum()?.counts ?? {}} href={(s) => `${page()}?state=${s}`} />

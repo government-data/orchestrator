@@ -11,7 +11,7 @@ import { isOpen } from "../runs/runs";
 import { StateBadge } from "../runs/StateBadge";
 import { EngineChip } from "./FlowParts";
 import { FlowRuns } from "./FlowRuns";
-import { flowStatus, formatSeconds, versionText } from "./flows";
+import { flowStatus, formatSeconds, hasVersions, versionText } from "./flows";
 import "./flows.css";
 
 /** The runs the page reads: the newest, for the bars and Stop. */
@@ -125,16 +125,18 @@ export const FlowDetail = () => {
               >
                 <Icon name={f().paused_at ? "resume" : "pause"} /> {f().paused_at ? t("flow.resume") : t("flow.pause")}
               </button>
-              <button
-                type="button"
-                class="btn"
-                classList={{ "btn--pressed": showVersion() }}
-                aria-pressed={showVersion()}
-                title={t("flow.versionHelp")}
-                onClick={() => setShowVersion((v) => !v)}
-              >
-                <Icon name="branch" /> {t("flows.version")}
-              </button>
+              <Show when={hasVersions(f().engine)}>
+                <button
+                  type="button"
+                  class="btn"
+                  classList={{ "btn--pressed": showVersion() }}
+                  aria-pressed={showVersion()}
+                  title={t("flow.versionHelp")}
+                  onClick={() => setShowVersion((v) => !v)}
+                >
+                  <Icon name="branch" /> {t("flows.version")}
+                </button>
+              </Show>
             </>
           }
         >
@@ -142,7 +144,7 @@ export const FlowDetail = () => {
           <Show when={asking()}>
             <RunWith flow={f()} busy={busy() === "run"} onRun={(p) => void run(p)} onCancel={() => setAsking(false)} />
           </Show>
-          <Show when={showVersion()}>
+          <Show when={showVersion() && hasVersions(f().engine)}>
             <div class="card">
               <h2 class="flush">{t("flows.version")}</h2>
               <Show when={f().summary?.deployed} fallback={<p class="muted">{t("flow.noDeploy")}</p>}>

@@ -102,6 +102,13 @@ export const engineLabel = (engine: string) => {
   return ENGINE_LABEL[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 };
 
+/** The engines whose tasks carry a version (a deployed file): none
+ * today; Trino runs SQL, with nothing deployed to version. */
+const VERSIONED = new Set<string>();
+
+/** Whether an engine's tasks carry a version (their column and button). */
+export const hasVersions = (engine: string) => VERSIONED.has(engineKey(engine));
+
 /** The version the list shows: the engine's, or the digest's start. */
 export const versionText = (flow: Flow): string | null => {
   const d = flow.summary?.deployed;
