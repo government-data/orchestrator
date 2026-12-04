@@ -7,7 +7,6 @@ import { Icon, type IconName } from "./icons";
  * page, and every run is still at `/runs`. */
 const NAV: { path: string; key: string; icon: IconName }[] = [
   { path: "/flows", key: "nav.flows", icon: "flows" },
-  { path: "/import", key: "nav.import", icon: "upload" },
 ];
 
 export const Layout: ParentComponent = (props) => (

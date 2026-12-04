@@ -6,7 +6,6 @@
  * hold the action), 409, 503…
  */
 import { accessToken, forgetSession, signIn } from "./auth";
-import type { FoundArtefact, ImportAnswer, ImportItem, Runner } from "./imports/imports";
 
 const BASE = "/orchestrator/api/v1";
 
@@ -201,9 +200,4 @@ export const api = {
       "POST",
       `/runs/${encodeURIComponent(id)}/cancel`,
     ),
-  found: (r: Runner) =>
-    call<{ artefacts: FoundArtefact[] }>("GET", `/found${query({ ...r })}`).then((a) => a.artefacts),
-  importItems: (r: Runner, items: ImportItem[]) =>
-    call<ImportAnswer>("POST", "/imports", { ...r, items }),
-  scan: (r: Runner) => call<null>("POST", "/scans", r),
 };
