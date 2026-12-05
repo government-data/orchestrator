@@ -34,6 +34,9 @@ pub struct Settings {
     pub machine_client: MachineClient,
     /// The core's API on its internal entry point.
     pub core_base: String,
+    /// The quality module's routes (core decision 0107): `QUALITY_URL`, or
+    /// its prefix on the core's host (`/modules/quality` for `/api`).
+    pub quality_base: String,
     pub sealer: Sealer,
     pub listen: SocketAddr,
     /// The flow the core's schedules fire on and its chains start on.
@@ -123,6 +126,10 @@ impl Settings {
                     "/run/secrets/oidc-machine-secret",
                 )?,
             },
+            quality_base: match setting("QUALITY_URL") {
+                Ok(url) => url,
+                Err(_) => quality_url(&setting("CORE_URL")?),
+            },
             core_base: setting("CORE_URL")?,
             sealer,
             listen: setting_or("ORCHESTRATOR_LISTEN", "0.0.0.0:8080")
@@ -132,6 +139,15 @@ impl Settings {
             web_dir: setting_or("ORCHESTRATOR_WEB_DIR", "/usr/share/orchestrator/web").into(),
         })
     }
+}
+
+/// The quality module's prefix on the internal entry point of the core at
+/// `core` (`https://<master>/api`): `https://<master>/modules/quality`.
+#[must_use]
+pub fn quality_url(core: &str) -> String {
+    let core = core.trim_end_matches('/');
+    let host = core.strip_suffix("/api").unwrap_or(core);
+    format!("{host}/modules/quality")
 }
 
 /// `ORCHESTRATOR_CORE_FLOW`, a flow's id, when set.
@@ -170,6 +186,18 @@ pub fn machine_dir() -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_quality_modules_routes_are_its_prefix_on_the_cores_host() {
+        assert_eq!(
+            quality_url("https://master.example/api"),
+            "https://master.example/modules/quality"
+        );
+        assert_eq!(
+            quality_url("https://master.example/api/"),
+            "https://master.example/modules/quality"
+        );
+    }
+
     use super::*;
 
     #[test]

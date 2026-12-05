@@ -2,10 +2,12 @@
 //! routes for the job runner and the rules service over mTLS with the
 //! machine's certificate, and Trino's protocol through `trino-client`.
 //!
-//! The core's routes (on its `internal` entry point, under `CORE_URL`),
-//! each called with a machine token of the module's OIDC client for the
-//! audience `core` (core decision 0090, ruling 97; client credentials at
-//! the provider):
+//! The quality module's routes (core decision 0107: quality left the core;
+//! on the `internal` entry point, under `QUALITY_URL`, by default the
+//! quality module's prefix on the core's host), each called with a machine
+//! token of the module's OIDC client for the audience `core` (core decision
+//! 0090, ruling 97; client credentials at the provider), which quality
+//! checks against the provider's keys:
 //!
 //! | Call | Answer |
 //! | --- | --- |
@@ -18,7 +20,8 @@
 //! | `GET /internal/quality/v1/job-grants` | `{"grants": [<neutral grant>…]}` |
 //! | `POST /internal/quality/v1/silver-reads` `{query_id, user, created_at, statement_digest, rows, client_address?, source?, reads}` | `{"recorded", "already"}` (a person's read of silver, [`events`]) |
 //!
-//! The provider's keys are its JWKS (`<issuer>/oauth/jwks`).
+//! The bundles' keys are the quality module's JWKS
+//! (`GET /internal/quality/v1/jwks`, ES256), not the provider's.
 
 use async_trait::async_trait;
 use engine_runner::PortToken;
@@ -39,7 +42,9 @@ pub mod guard;
 pub mod rules;
 mod trino;
 
-pub use env::{core_from_env, machine_client, machine_client_credentials, setting, setting_or};
+pub use env::{
+    core_from_env, machine_client, machine_client_credentials, quality_url, setting, setting_or,
+};
 pub use trino::ClientTrino;
 
 /// The module's OIDC machine client (decision 0009): its id and secret.
@@ -293,7 +298,7 @@ impl Core for HttpCore {
     async fn keys(&self) -> Result<Keys, CoreError> {
         let res = self
             .http
-            .get(format!("{}/oauth/jwks", self.issuer))
+            .get(format!("{}/internal/quality/v1/jwks", self.base))
             .send()
             .await
             .map_err(|e| failed("jwks", e))?;

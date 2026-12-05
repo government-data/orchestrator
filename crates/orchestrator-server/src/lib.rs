@@ -48,7 +48,7 @@ pub use core_chains::{chains_router, ChainAsked, ChainStarted, CORE_JOB_ORIGIN};
 pub use core_flow::CoreFlowAsked;
 pub use core_schedules::{is_core_id, CoreFire, CoreSchedule, CoreSchedules};
 pub use core_schedules_http::HttpCoreSchedules;
-pub use core_token::{CoreCaller, CORE_CLIENT};
+pub use core_token::{CoreCaller, CORE_CLIENT, QUALITY_CLIENT};
 pub use events::{
     iam_changes_once, watch_iam_changes, CoreEvents, Event, HttpEvents, Published, Received,
     IAM_CHANGED,
@@ -75,7 +75,7 @@ pub use scan::ScanAsked;
 pub use scheduler::{Scheduler, Tick, RUNNERS_FENCE};
 pub use sealer::{NotOpened, Sealer};
 pub use serve::{serve, stop_signal, Every, INTERNAL_ROUTE, WEB_ROUTE};
-pub use settings::{machine_dir, machine_http, Settings};
+pub use settings::{machine_dir, machine_http, quality_url, Settings};
 pub use token::{ed25519_keys, module_of, Expected, InternalCaller, JwksKeys, KeyList, Keys};
 pub use web::{web_files, web_router, Web, WebFiles};
 pub use web_auth::{auth_router, PeopleClient, CALLBACK_PATH};
