@@ -250,9 +250,10 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         ),
         ("trino", "-", "484")
     );
-    assert_eq!(d.kinds.len(), 20);
+    assert_eq!(d.kinds.len(), 21);
     for kind in [
         "prepare",
+        "fingerprint",
         "rule_test",
         "backfill",
         "tables",

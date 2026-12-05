@@ -191,6 +191,9 @@ impl TrinoUser {
             // A cut's silver derived from its bronze load (core decision
             // 0090, point 7.2: the extract user writes both layers).
             "extract" | "derive" => Some(Self::Extract),
+            // A source's fingerprint per day before an incremental extract
+            // (quality decision 0109), read by the extract user.
+            "fingerprint" => Some(Self::Extract),
             "tables" | "map" | "records" => Some(Self::Source),
             "catalog" => Some(Self::Catalog),
             "test_rule" => Some(Self::Sample),
