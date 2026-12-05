@@ -131,7 +131,7 @@ fn catalogs_queries_sessions_functions_and_procedures() {
 /// `system.query` (the databases its login may read), by exact names; no
 /// other user and no other catalog gets it.
 #[test]
-fn a_source_user_runs_only_its_own_catalogs_system_query() {
+fn a_source_user_runs_its_own_catalogs_system_query_and_an_extract_user_its_sources() {
     let mut gs = core();
     gs.extend(grants(json!([
         {"subject": "job_source_crm__ledger", "namespace": "src_crm__ledger.*", "tables": ["*"],
@@ -139,7 +139,11 @@ fn a_source_user_runs_only_its_own_catalogs_system_query() {
         // A source's user granted another's catalog: no system.query there.
         {"subject": "job_source_hr", "namespace": "src_crm.*", "tables": ["*"],
          "privileges": ["SELECT"]},
+        // A dataset's extract user runs the source's it reads, for its
+        // `fingerprint` job (quality decision 0109); not another schema's.
         {"subject": "job_extract_loans", "namespace": "src_crm.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": "job_extract_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
          "privileges": ["SELECT"]}
     ])));
     let (doc, invalid) = document(&gs, &[]);
@@ -154,7 +158,8 @@ fn a_source_user_runs_only_its_own_catalogs_system_query() {
         query,
         [
             ("job_source_crm", "src_crm"),
-            ("job_source_crm__ledger", "src_crm__ledger")
+            ("job_source_crm__ledger", "src_crm__ledger"),
+            ("job_extract_loans", "src_crm")
         ]
     );
     for r in functions.iter().filter(|r| r["function"] == "query") {

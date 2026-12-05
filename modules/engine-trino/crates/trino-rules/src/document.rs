@@ -92,11 +92,15 @@ fn functions(jobs: &[&Grant]) -> Vec<Value> {
     let mut rules = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for g in jobs {
-        let Some(key) = g.subject.strip_prefix("job_source_") else {
-            continue;
-        };
         let (catalog, _) = g.place();
-        if catalog != format!("src_{key}") || !seen.insert(key.to_string()) {
+        // A source's user runs its own catalog's; a dataset's extract user
+        // the catalog of the source it reads, for its `fingerprint` job
+        // (quality decision 0109).
+        let own = match g.subject.strip_prefix("job_source_") {
+            Some(key) => catalog == format!("src_{key}"),
+            None => g.subject.starts_with("job_extract_") && catalog.starts_with("src_"),
+        };
+        if !own || !seen.insert((g.subject.clone(), catalog.to_string())) {
             continue;
         }
         rules.push(
