@@ -77,12 +77,36 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         ],
         "system_session_properties": [{"user": "qd-admin", "allow": true}, {"allow": false}],
         "catalog_session_properties": [{"user": "qd-admin", "allow": true}, {"allow": false}],
-        "functions": [{"catalog": "system", "schema": "builtin",
-            "privileges": ["EXECUTE", "GRANT_EXECUTE"]}],
+        "functions": functions(&jobs),
         "procedures": [{"privileges": []}],
         "system_information": [{"user": "qd-admin", "allow": ["read", "write"]}],
     });
     (doc, invalid)
+}
+
+/// The functions a user may run: `system.builtin`'s, everyone; and a source
+/// user's own catalog's `system.query` (quality decision 0108: it names the
+/// databases its login may read), only `job_source_<key>` on `src_<key>`,
+/// the catalog its grant is on, never another's.
+fn functions(jobs: &[&Grant]) -> Vec<Value> {
+    let mut rules = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for g in jobs {
+        let Some(key) = g.subject.strip_prefix("job_source_") else {
+            continue;
+        };
+        let (catalog, _) = g.place();
+        if catalog != format!("src_{key}") || !seen.insert(key.to_string()) {
+            continue;
+        }
+        rules.push(
+            json!({"user": g.subject, "catalog": catalog, "schema": "system",
+            "function": "query", "privileges": ["EXECUTE"]}),
+        );
+    }
+    rules.push(json!({"catalog": "system", "schema": "builtin",
+        "privileges": ["EXECUTE", "GRANT_EXECUTE"]}));
+    rules
 }
 
 /// Who owns which schema: `qd-admin` every one, and a dataset's

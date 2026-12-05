@@ -120,8 +120,53 @@ fn catalogs_queries_sessions_functions_and_procedures() {
         json!(["execute", "view", "kill"])
     );
     assert_eq!(doc["queries"][1]["allow"], json!(["execute"]));
-    assert_eq!(doc["functions"][0]["schema"], "builtin");
+    assert_eq!(
+        doc["functions"].as_array().unwrap().last().unwrap()["schema"],
+        "builtin"
+    );
     assert_eq!(doc["procedures"], json!([{"privileges": []}]));
+}
+
+/// Quality decision 0108: a source's user runs its own catalog's
+/// `system.query` (the databases its login may read), by exact names; no
+/// other user and no other catalog gets it.
+#[test]
+fn a_source_user_runs_only_its_own_catalogs_system_query() {
+    let mut gs = core();
+    gs.extend(grants(json!([
+        {"subject": "job_source_crm__ledger", "namespace": "src_crm__ledger.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        // A source's user granted another's catalog: no system.query there.
+        {"subject": "job_source_hr", "namespace": "src_crm.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": "job_extract_loans", "namespace": "src_crm.*", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ])));
+    let (doc, invalid) = document(&gs, &[]);
+    assert!(invalid.is_empty());
+    let functions = doc["functions"].as_array().unwrap();
+    let query: Vec<(&str, &str)> = functions
+        .iter()
+        .filter(|r| r["function"] == "query")
+        .map(|r| (r["user"].as_str().unwrap(), r["catalog"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        query,
+        [
+            ("job_source_crm", "src_crm"),
+            ("job_source_crm__ledger", "src_crm__ledger")
+        ]
+    );
+    for r in functions.iter().filter(|r| r["function"] == "query") {
+        assert_eq!(
+            (&r["schema"], &r["privileges"]),
+            (&json!("system"), &json!(["EXECUTE"]))
+        );
+    }
+    assert_eq!(
+        functions.last().unwrap(),
+        &json!({"catalog": "system", "schema": "builtin", "privileges": ["EXECUTE", "GRANT_EXECUTE"]})
+    );
 }
 
 #[test]
