@@ -17,6 +17,14 @@ tier() {
     l) heap=10G headroom=3GB cap=7GB rules=2 bi_n=6 bi_mem=1GB bi_share=30% include=false retry=QUERY jobs_n=2 extract_mem=2GB read_mem=512MB ;;
     *) echo "TRINO_TIER: xs, s, m or l, not ${TRINO_TIER}" >&2; return 1 ;;
   esac
+  # A tier assumes its machine's memory: on a smaller one the heap shrinks
+  # to TRINO_HEAP_PERCENT of it (50: the coordinator shares the master
+  # with the platform) and the headroom and cap with it, or the kernel
+  # kills the JVM before it reaches -Xmx. Values set in the environment
+  # are kept.
+  if [ -z "${TRINO_HEAP:-}" ]; then
+    fit "$heap" "$headroom" "$cap"
+  fi
   TRINO_HEAP=${TRINO_HEAP:-$heap}
   TRINO_HEADROOM=${TRINO_HEADROOM:-$headroom}
   # The rule jobs' cap per node and per query (one node; on L, per worker
@@ -42,6 +50,52 @@ tier() {
   # sets NONE); one node has nothing to repeat on.
   TRINO_RETRY_POLICY=${TRINO_RETRY_POLICY:-$retry}
   export TRINO_INCLUDE_COORDINATOR
+}
+
+# A size (`26G`, `3GB`, `512MB`, `512M`) in MB.
+mb() {
+  local n=${1%B}
+  case "$n" in
+    *G) echo $((${n%G} * 1024)) ;;
+    *M) echo "${n%M}" ;;
+    *) echo $((n / 1048576)) ;;
+  esac
+}
+
+# The memory this container may use, in MB: its cgroup's limit, else the
+# machine's (TRINO_MEMINFO, /proc/meminfo).
+memory_mb() {
+  local limit key value _
+  if [ -r "${TRINO_CGROUP_MAX:-/sys/fs/cgroup/memory.max}" ] &&
+    read -r limit <"${TRINO_CGROUP_MAX:-/sys/fs/cgroup/memory.max}" && [ "$limit" != max ]; then
+    echo $((limit / 1048576))
+    return
+  fi
+  while read -r key value _; do
+    if [ "$key" = MemTotal: ]; then
+      echo $((value / 1024))
+      return
+    fi
+  done <"${TRINO_MEMINFO:-/proc/meminfo}"
+}
+
+# The tier's heap, headroom and cap (`heap`, `headroom`, `cap` in the
+# caller) shrunk to the machine when its heap does not fit: the heap to
+# TRINO_HEAP_PERCENT of the memory, the headroom to the tier's share of
+# the heap, the cap to what is left of the pool.
+fit() {
+  local memory most heap_mb
+  memory=$(memory_mb) || return 0
+  [ -n "$memory" ] || return 0
+  most=$((memory * ${TRINO_HEAP_PERCENT:-50} / 100))
+  heap_mb=$(mb "$1")
+  ((heap_mb > most)) || return 0
+  headroom=$(($(mb "$2") * most / heap_mb))MB
+  cap=$(($(mb "$3") * most / heap_mb))MB
+  if (($(mb "$cap") > most - $(mb "$headroom"))); then
+    cap=$((most - $(mb "$headroom")))MB
+  fi
+  heap=${most}M
 }
 
 # `template out`: each @NAME@ replaced by that variable's value (bash only:
