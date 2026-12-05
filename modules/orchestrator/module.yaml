@@ -6,6 +6,11 @@
 name: orchestrator
 version: 0.2.0
 
+requires:
+  # The core it runs against (sdk decision 0026: every module requires
+  # it; its /v1 API as of 1.4.0).
+  core: ">=1.4.0"
+
 provides:
   capabilities:
     # The engine port an engine module's runner pulls its runs from; its
