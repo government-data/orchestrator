@@ -1,12 +1,12 @@
 # AGENTS.md
 
 Instructions for coding agents working in this repository, the
-`orchestrator` module of Quality Data. Adapted from `quality-sdk`'s
+`orchestrator` module of Government Data. Adapted from `quality-sdk`'s
 `AGENTS.md`: the same way of working, for this repository.
 
 ## What this is
 
-`orchestrator` is an application module of Quality Data (quality-sdk
+`orchestrator` is an application module of Government Data (quality-sdk
 decision 0002): it fires schedules, keeps the state of every run (queue,
 leases, attempts, logs) and hands runs out to **engine modules**, which pull
 them over the engine port. One installation is one organisation (no
