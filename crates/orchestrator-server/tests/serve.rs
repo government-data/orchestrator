@@ -105,6 +105,7 @@ fn settings(db_port: u16, core: &str, listen: std::net::SocketAddr) -> Settings 
             secret: "not-a-real-secret".into(),
         },
         core_base: core.into(),
+        quality_base: core.into(),
         sealer: Sealer::from_file_content("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA").unwrap(),
         listen,
         core_flow: None,
@@ -154,7 +155,6 @@ async fn end_a_run(store: &PgStore) {
 
 #[tokio::test]
 async fn the_server_starts_serves_and_stops() {
-    std::env::set_var("QD_METRICS_DIR", "off");
     let db = Postgres::default()
         .with_tag("16-alpine")
         .with_container_name(format!("qo-test-{}", uuid::Uuid::new_v4().simple()))

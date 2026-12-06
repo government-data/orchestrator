@@ -47,6 +47,11 @@ pub fn fits(answer: &Answer, expects: &Expects) -> Option<u64> {
             let widths = answer.rows.iter().all(|r| r.len() == answer.columns.len());
             (names_ok && widths && n <= *max_rows).then_some(0)
         }
+        Expects::Domains { max_rows } => {
+            let n = u64::try_from(answer.rows.len()).ok()?;
+            let one = [("domain".to_string(), "varchar".to_string())];
+            (answer.columns == one && n <= *max_rows).then_some(0)
+        }
         Expects::Done => answer.rows.iter().all(|r| r.len() <= 1).then_some(0),
     }
 }
@@ -73,7 +78,7 @@ pub fn as_text(rows: &[Vec<Value>]) -> Vec<Vec<Value>> {
 pub struct Class {
     /// The run's error class (`[a-z0-9_]`).
     pub class: &'static str,
-    /// Whether it is cut by the system and may be repeated (from the
+    /// Whether it is cut (Trino did not answer) and may be repeated (from the
     /// statement it reached), or failed for good.
     pub transient: bool,
 }

@@ -1,32 +1,38 @@
 //! The engine `trino` as engine-runner drives it (decision 0011): a run is
 //! a job of the core; its parameters are the job's id and its bundle's
 //! digest. The runner verifies the bundle, then runs its statements in
-//! order, each with the job's token, checking each answer before the next
-//! (core decision 0090, points 2, 6.2 and 7.3).
+//! order, each with the job's token (asked again when it has less than
+//! five minutes left, core decision 0062 point 5), checking each answer
+//! before the next (core decision 0090, points 2, 6.2 and 7.3).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
-use engine_port::{Claimed, Descriptor, RunKind, PORT};
+use engine_port::{Claimed, Descriptor, LogStream, RunKind, PORT};
 use engine_runner::{Engine, EngineError, Outcome, Refused, RunContext, RunRef};
 use orchestration_model::{EngineName, Interruption, Line};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 
-use crate::bundle::{bundle_kid, Bundle, BundleRefused, Keys, SignedBundle};
+use crate::bundle::{bundle_kid, Bundle, BundleRefused, Expects, Keys, RunAs, SignedBundle};
+use crate::domains::{NoResolver, Resolver};
 use crate::locks::{give_back, Locks};
-use crate::ports::{Core, JobRequest, Trino, TrinoUser};
+use crate::ports::{Core, CoreError, JobRequest, Trino, TrinoUser};
 use crate::report::Trail;
 use crate::steps::Known;
+use crate::tokens::Tokens;
 
 /// The job kinds of core decision 0090 (point 2), with `prepare` (ruling
 /// 66), `rule_test` (ruling 54), `backfill` (ruling 77), `query`, a
 /// person's console statement (rulings 80 and 84), and `entity_key`, a
-/// person's lookup by a typed document (rulings 81, 85 and 102).
-pub const KINDS: [&str; 17] = [
+/// person's lookup by a typed document (rulings 81, 85 and 102), and
+/// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B),
+/// and `domains`, a cut's e-mail domains checked by DNS (core decision 0097).
+pub const KINDS: [&str; 21] = [
     "catalog",
+    "install",
     "tables",
     "map",
     "records",
@@ -43,6 +49,13 @@ pub const KINDS: [&str; 17] = [
     "reindex",
     "query",
     "entity_key",
+    "domains",
+    // The advisors' directory read for the core (core decision 0098,
+    // ruling 8): values reads as its own user, `job_directory_<d>`.
+    "directory",
+    // A source's fingerprint per day before an incremental extract
+    // (quality decision 0109), as the extract user.
+    "fingerprint",
 ];
 
 /// A name the core gives a dataset or a source: `[a-z0-9_]`, 1 to 63.
@@ -71,6 +84,11 @@ pub struct TrinoEngine<C, T> {
     lock_wait: Duration,
     /// Per running run: the job's token and its cancel signal.
     running: Mutex<HashMap<String, (String, Arc<Notify>)>>,
+    /// The DNS a `domains` job asks (core decision 0097); none by default:
+    /// every domain unknown.
+    pub(crate) resolver: Arc<dyn Resolver>,
+    /// How long a `domains` job's lookups may take together.
+    pub(crate) dns_budget: Duration,
 }
 
 impl<C, T> std::fmt::Debug for TrinoEngine<C, T> {
@@ -81,11 +99,36 @@ impl<C, T> std::fmt::Debug for TrinoEngine<C, T> {
     }
 }
 
+/// A run cut because a service it needs (the core, Trino) did not answer:
+/// failed with `c`, to be repeated as its flow says.
 pub(crate) fn transient(c: &str) -> Outcome {
     Outcome {
-        interruption: Some(Interruption::System),
+        interruption: Some(Interruption::Dependency),
         ..Outcome::failed(c)
     }
+}
+
+/// A core call that failed: its error (the call and an HTTP status or a
+/// shape, never a body) goes to the run's log. A refusal for good fails
+/// the run as `core_refused`, not repeated; anything else cuts it as
+/// `core_unavailable`, to be repeated.
+pub(crate) fn core_down(ctx: &RunContext, e: &CoreError) -> Outcome {
+    if e.refused {
+        ctx.log(LogStream::System, &format!("core refused: {e}"));
+        return Outcome::failed("core_refused");
+    }
+    ctx.log(LogStream::System, &format!("core did not answer: {e}"));
+    transient("core_unavailable")
+}
+
+/// The bundle route's failure: a 422 is the core refusing to build the
+/// job's bundle (a job that does not compile), failed as `bundle_refused`.
+fn bundle_failed(ctx: &RunContext, e: &CoreError) -> Outcome {
+    if e.refused && e.status == Some(422) {
+        ctx.log(LogStream::System, &format!("bundle refused: {e}"));
+        return Outcome::failed("bundle_refused");
+    }
+    core_down(ctx, e)
 }
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
@@ -101,7 +144,23 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             report_wait: crate::report::REPORT_WAIT,
             lock_wait: crate::locks::LOCK_WAIT,
             running: Mutex::new(HashMap::new()),
+            resolver: Arc::new(NoResolver),
+            dns_budget: crate::domains::BUDGET,
         }
+    }
+
+    /// The DNS a `domains` job asks.
+    #[must_use]
+    pub fn with_resolver(mut self, resolver: Arc<dyn Resolver>) -> Self {
+        self.resolver = resolver;
+        self
+    }
+
+    /// How long a `domains` job's lookups may take together (tests).
+    #[must_use]
+    pub fn dns_budget(mut self, budget: Duration) -> Self {
+        self.dns_budget = budget;
+        self
     }
 
     /// Polls a killed query, retries a report and asks again for a lock
@@ -152,7 +211,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
 
     /// The bundle verified with the provider's keys, fetched again once
     /// when its `kid` is not among those held (a rotated key).
-    async fn verified(&self, signed: &SignedBundle, job: &str) -> Result<Bundle, Outcome> {
+    async fn verified(
+        &self,
+        signed: &SignedBundle,
+        job: &str,
+        ctx: &RunContext,
+    ) -> Result<Bundle, Outcome> {
         let kid = bundle_kid(&signed.jws).map_err(|r| Outcome::failed(r.class()))?;
         let held = self
             .keys
@@ -162,7 +226,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         if !held {
             match self.core.keys().await {
                 Ok(k) => *self.keys.lock().unwrap_or_else(|e| e.into_inner()) = k,
-                Err(_) => return Err(transient("core_unavailable")),
+                Err(e) => return Err(core_down(ctx, &e)),
             }
         }
         let keys = self.keys.lock().unwrap_or_else(|e| e.into_inner()).clone();
@@ -188,6 +252,15 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         Err(transient("previous_query_running"))
     }
 
+    /// `token` is the one a cancel of `run` kills its query with.
+    pub(crate) fn holds(&self, run: &str, token: &str) {
+        self.running
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(run.to_string())
+            .and_modify(|e| e.0 = token.to_string());
+    }
+
     async fn job(&self, run: &Claimed, ctx: &RunContext, cancel: &Notify) -> Outcome {
         let Some(request) = Self::request(run) else {
             return Outcome::failed("invalid_parameters");
@@ -195,8 +268,11 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let Some(user) = TrinoUser::of_kind(&run.kind) else {
             return Outcome::failed("kind_not_on_trino");
         };
-        // The core's job is the operator's run (core decision 0090, step 18).
-        let job = run.run.clone();
+        // The core's job is the operator's run (core decision 0090, step
+        // 18), the first of its line for a repetition (ruling 25): a retry
+        // asks for the same pinned bundle, and a job the core keeps by its
+        // id (a rule's test, a page of records) is found again.
+        let job = run.first_run.clone().unwrap_or_else(|| run.run.clone());
         let mut clock = Instant::now();
         let mut lap = |stage: &'static str| {
             ctx.timed(stage, clock.elapsed());
@@ -204,40 +280,46 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         };
         let signed = match self.core.bundle(&job, &request).await {
             Ok(b) => b,
-            Err(_) => return transient("core_unavailable"),
+            Err(e) => return bundle_failed(ctx, &e),
         };
-        let bundle = match self.verified(&signed, &job).await {
+        let bundle = match self.verified(&signed, &job, ctx).await {
             Ok(b) if b.kind == run.kind => b,
             Ok(_) => return Outcome::failed("bundle_invalid"),
             Err(o) => return o,
         };
         lap("bundle");
-        let Ok(token) = self.core.token(&job, user).await else {
-            return transient("core_unavailable");
+        let mut tokens = Tokens::new(&job, &run.run, user);
+        let token = match self.token_for(&mut tokens, RunAs::Job).await {
+            Ok(t) => t,
+            Err(e) => return core_down(ctx, &e),
         };
         lap("token");
-        self.running
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(run.run.clone())
-            .and_modify(|e| e.0.clone_from(&token));
         if run.resume.as_ref().is_some_and(|r| r.engine_ref.is_some()) {
             if let Err(o) = self.end_previous(run, &token).await {
                 return o;
             }
             lap("previous_query");
         }
-        let texts = match self.texts(&job, &bundle).await {
+        let texts = match self.texts(&job, &bundle, ctx).await {
             Ok(t) => t,
             Err(o) => return o,
         };
-        let (from, known) =
-            Known::parse(run.resume.as_ref().and_then(|r| r.last_detail.as_deref()));
+        // A domains job starts over: its outcome is held in memory only,
+        // and each of its statements can run twice (core decision 0097).
+        let checks_domains = bundle
+            .statements
+            .iter()
+            .any(|s| matches!(s.expects, Expects::Domains { .. }));
+        let (from, known) = if checks_domains {
+            (0, Known::default())
+        } else {
+            Known::parse(run.resume.as_ref().and_then(|r| r.last_detail.as_deref()))
+        };
         let mut trail = Trail::default();
         let held = Arc::default();
         let mut locks = Locks::new(&bundle, ctx, self.lock_wait, Arc::clone(&held));
         let outcome = tokio::select! {
-            o = self.statements(&job, &bundle, (from, known, texts), &token, &mut locks, &mut trail) => o,
+            o = self.statements(&bundle, (from, known, texts), &mut tokens, &mut locks, &mut trail) => o,
             () = cancel.notified() => {
                 give_back(ctx, &held).await;
                 return Outcome::cancelled();

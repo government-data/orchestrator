@@ -131,7 +131,7 @@ async fn refused_rows_fail_the_job() {
 async fn rows_the_core_never_takes_cut_the_job_before_its_progress() {
     let core = FakeCore::new(page("records", 100), vec![]);
     *core.row_answers.lock().unwrap() = (0..5)
-        .map(|_| Err(CoreError("rows: HTTP 503".into())))
+        .map(|_| Err(CoreError::answered("rows", 503)))
         .collect();
     let (runner, fake, _) = setup(core.clone());
     let run = fake.queue_run("records", records());
@@ -139,6 +139,15 @@ async fn rows_the_core_never_takes_cut_the_job_before_its_progress() {
     let r = fake.run(&run).unwrap();
     assert_eq!(r.error_class.as_deref(), Some("core_unavailable"));
     assert_eq!(core.rows.lock().unwrap().len(), 5);
+    let said: Vec<&str> = r.logs.iter().map(|l| l.line.as_str()).collect();
+    assert!(
+        said.contains(&"core did not answer: rows: HTTP 503"),
+        "why, in its log"
+    );
+    assert_eq!(
+        said.last(),
+        Some(&"run ended: failed, error core_unavailable, interrupted: dependency")
+    );
     assert!(core.reports.lock().unwrap().is_empty(), "a repeat reports");
     assert!(
         r.progress_detail.is_none_or(|d| d.starts_with("done:0")),

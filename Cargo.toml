@@ -24,10 +24,11 @@ orchestrator-postgres = { path = "crates/orchestrator-postgres" }
 orchestrator-server = { path = "crates/orchestrator-server" }
 schedule = { path = "crates/schedule" }
 
-# The core's `logging` (JSON logs, the metrics file Alloy reads), from its
+# The core's `logging` (JSON logs, the metrics and their labelled port, core
+# decision 0102), from its
 # public repository pinned by a full commit; the pin moves only in a pull
 # request of its own.
-logging = { git = "https://github.com/government-data/core", rev = "a986ba377468596dfec44d55f01e561506986216" }
+logging = { git = "https://github.com/government-data/core", rev = "1d1519d992bc16e23fb2f029a0f95a4c1c8b2e4d" }
 
 # Trino's client protocol, from the public trino repository pinned by a
 # full commit.

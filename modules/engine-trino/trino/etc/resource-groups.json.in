@@ -71,8 +71,8 @@
             {
               "name": "${USER}",
               "softMemoryLimit": "100%",
-              "hardConcurrencyLimit": 2,
-              "maxQueued": 10
+              "hardConcurrencyLimit": 4,
+              "maxQueued": 60
             }
           ]
         },
@@ -102,6 +102,7 @@
     { "user": "job_extract_[a-z0-9_]+", "group": "global.extract" },
     { "user": "job_source_[a-z0-9_]+", "group": "global.source" },
     { "user": "job_sample_[a-z0-9_]+", "group": "global.sample" },
+    { "user": "job_domains_[a-z0-9_]+", "group": "global.sample" },
     { "user": "job_console_r[0-9a-f]{32}", "group": "global.console" },
     { "user": "job_lookup_r[0-9a-f]{32}", "group": "global.lookup" },
     { "user": "job_[a-z0-9_]+", "group": "global.rules" },

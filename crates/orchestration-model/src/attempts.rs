@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 pub enum Interruption {
     /// The operating system ended the engine (out of memory, shutdown).
     System,
+    /// A service the run needs (the core, the SQL engine) did not answer: the engine
+    /// stopped the run, to be repeated once it answers.
+    Dependency,
     /// The runner was stopped during the run and stopped the engine.
     RunnerStopped,
     /// The runner restarted: the engine died with the previous process.
@@ -32,8 +35,9 @@ pub enum Interruption {
 
 impl Interruption {
     /// Every interruption, in the order above.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::System,
+        Self::Dependency,
         Self::RunnerStopped,
         Self::RunnerRestarted,
         Self::RunnerLost,
@@ -46,6 +50,7 @@ impl Interruption {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::System => "system",
+            Self::Dependency => "dependency",
             Self::RunnerStopped => "runner_stopped",
             Self::RunnerRestarted => "runner_restarted",
             Self::RunnerLost => "runner_lost",
@@ -265,6 +270,20 @@ mod tests {
         assert_eq!(retry(&disabled, now), None);
         let old = cut(Interruption::System, 1, OnInterrupt::Repeat);
         assert_eq!(retry(&old, at("2026-11-26T10:00:00Z")), None, "too old");
+    }
+
+    #[test]
+    fn a_service_that_did_not_answer_is_repeated_as_the_flow_says() {
+        let now = at("2026-11-25T10:05:00Z");
+        assert_eq!(
+            Interruption::parse("dependency"),
+            Some(Interruption::Dependency)
+        );
+        assert!(Interruption::Dependency.engine_stopped(false));
+        let cut_off = cut(Interruption::Dependency, 1, OnInterrupt::Repeat);
+        assert_eq!(retry(&cut_off, now).map(|r| r.attempt), Some(2));
+        let told = cut(Interruption::Dependency, 1, OnInterrupt::None);
+        assert_eq!(retry(&told, now), None);
     }
 
     #[test]

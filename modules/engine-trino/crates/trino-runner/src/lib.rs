@@ -8,6 +8,7 @@
 mod bundle;
 mod check;
 mod document;
+mod domains;
 mod engine;
 mod locks;
 mod pools;
@@ -15,6 +16,7 @@ mod ports;
 mod report;
 mod run;
 mod steps;
+mod tokens;
 
 pub use bundle::{
     bundle_kid, digest_hex, Bundle, BundleRefused, Expects, Keys, OnlyIfRows, Placeholder,
@@ -22,9 +24,10 @@ pub use bundle::{
 };
 pub use check::{as_text, class, fits, Answer, Class, MAX_TEXT_COLUMNS};
 pub use document::Document;
+pub use domains::{name_check, Lookup, NoResolver, Resolver, MAX_DOMAINS};
 pub use engine::{parameters, TrinoEngine, KINDS};
 pub use pools::{pools, rules_concurrency, rules_kinds, FAIR_BY, RULES_POOL};
 pub use ports::{
-    Core, CoreError, Credential, Delivery, JobRequest, Trino, TrinoFailure, TrinoUser,
+    Core, CoreError, Credential, Delivery, JobRequest, JobToken, Trino, TrinoFailure, TrinoUser,
 };
 pub use report::{ReportState, RunReport, SnapshotFilled, StatementReport, StatementState};

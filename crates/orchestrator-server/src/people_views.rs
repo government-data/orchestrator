@@ -4,9 +4,11 @@
 //! | Call                      | Does                                     |
 //! | ------------------------- | ---------------------------------------- |
 //! | `GET /api/v1/folders`     | the folders, by name                     |
-//! | `GET /api/v1/flows`       | the flows, of a `folder` or all, by name |
-//! | `GET /api/v1/flows/{id}`  | one flow                                 |
+//! | `GET /api/v1/flows`       | the flows, of a `folder` or all, by name, |
+//! |                           | each with its `summary` for the list     |
+//! | `GET /api/v1/flows/{id}`  | one flow, with its `summary`             |
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::rejection::QueryRejection;
@@ -15,9 +17,9 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
-use orchestrator_postgres::StoreError;
+use orchestrator_postgres::{FlowSummary, StoreError};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
 use crate::{Clock, PeopleState, VIEW_FLOWS};
@@ -77,11 +79,57 @@ async fn flows<C: Clock>(
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a flows query");
     };
-    match s.port.store.flows(q.folder.as_deref()).await {
-        Ok(flows) => Json(json!({ "flows": flows })).into_response(),
-        Err(StoreError::Invalid(_)) => not_found("folder"),
-        Err(e) => failed(&e),
-    }
+    let flows = match s.port.store.flows(q.folder.as_deref()).await {
+        Ok(flows) => flows,
+        Err(StoreError::Invalid(_)) => return not_found("folder"),
+        Err(e) => return failed(&e),
+    };
+    let summaries = match s.port.store.flow_summaries(q.folder.as_deref()).await {
+        Ok(found) => found,
+        Err(e) => return failed(&e),
+    };
+    let mut by_flow: HashMap<String, FlowSummary> = summaries
+        .into_iter()
+        .map(|sum| (sum.flow_id.clone(), sum))
+        .collect();
+    let flows: Vec<Value> = flows
+        .into_iter()
+        .map(|flow| {
+            let summary = by_flow.remove(&flow.id).map(|sum| summary_json(&sum));
+            let mut flow = json!(flow);
+            flow["summary"] = summary.unwrap_or(Value::Null);
+            flow
+        })
+        .collect();
+    Json(json!({ "flows": flows })).into_response()
+}
+
+/// What the list shows of a flow besides the flow.
+fn summary_json(sum: &FlowSummary) -> Value {
+    let counts: serde_json::Map<String, Value> = sum
+        .counts
+        .iter()
+        .map(|(state, n)| (state.as_str().to_owned(), json!(n)))
+        .collect();
+    json!({
+        "counts": counts,
+        "last_run": sum.last_run.as_ref().map(|r| json!({
+            "id": r.id,
+            "state": r.state.as_str(),
+            "queued_at": r.queued_at,
+            "started_at": r.started_at,
+            "finished_at": r.finished_at,
+        })),
+        "next_run_at": sum.next_run_at,
+        "schedules_active": sum.schedules_active,
+        "schedules_paused": sum.schedules_paused,
+        "deployed": sum.deployed.as_ref().map(|d| json!({
+            "path": d.path,
+            "version": d.version,
+            "sha256": d.sha256,
+            "at": d.at,
+        })),
+    })
 }
 
 async fn flow<C: Clock>(
@@ -92,7 +140,19 @@ async fn flow<C: Clock>(
     if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
         return refused.into_response();
     }
-    one(s.port.store.flow(&id).await, "flow", |flow| {
-        Json(flow).into_response()
-    })
+    let flow = match s.port.store.flow(&id).await {
+        Ok(Some(flow)) => flow,
+        Ok(None) | Err(StoreError::Invalid(_)) => return not_found("flow"),
+        Err(e) => return failed(&e),
+    };
+    let summary = match s.port.store.flow_summaries(Some(&flow.folder_id)).await {
+        Ok(all) => all
+            .iter()
+            .find(|sum| sum.flow_id == flow.id)
+            .map_or(Value::Null, summary_json),
+        Err(e) => return failed(&e),
+    };
+    let mut flow = json!(flow);
+    flow["summary"] = summary;
+    Json(flow).into_response()
 }

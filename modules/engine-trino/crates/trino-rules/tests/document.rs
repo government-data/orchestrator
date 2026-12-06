@@ -120,8 +120,58 @@ fn catalogs_queries_sessions_functions_and_procedures() {
         json!(["execute", "view", "kill"])
     );
     assert_eq!(doc["queries"][1]["allow"], json!(["execute"]));
-    assert_eq!(doc["functions"][0]["schema"], "builtin");
+    assert_eq!(
+        doc["functions"].as_array().unwrap().last().unwrap()["schema"],
+        "builtin"
+    );
     assert_eq!(doc["procedures"], json!([{"privileges": []}]));
+}
+
+/// Quality decision 0108: a source's user runs its own catalog's
+/// `system.query` (the databases its login may read), by exact names; no
+/// other user and no other catalog gets it.
+#[test]
+fn a_source_user_runs_its_own_catalogs_system_query_and_an_extract_user_its_sources() {
+    let mut gs = core();
+    gs.extend(grants(json!([
+        {"subject": "job_source_crm__ledger", "namespace": "src_crm__ledger.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        // A source's user granted another's catalog: no system.query there.
+        {"subject": "job_source_hr", "namespace": "src_crm.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        // A dataset's extract user runs the source's it reads, for its
+        // `fingerprint` job (quality decision 0109); not another schema's.
+        {"subject": "job_extract_loans", "namespace": "src_crm.*", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": "job_extract_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ])));
+    let (doc, invalid) = document(&gs, &[]);
+    assert!(invalid.is_empty());
+    let functions = doc["functions"].as_array().unwrap();
+    let query: Vec<(&str, &str)> = functions
+        .iter()
+        .filter(|r| r["function"] == "query")
+        .map(|r| (r["user"].as_str().unwrap(), r["catalog"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        query,
+        [
+            ("job_source_crm", "src_crm"),
+            ("job_source_crm__ledger", "src_crm__ledger"),
+            ("job_extract_loans", "src_crm")
+        ]
+    );
+    for r in functions.iter().filter(|r| r["function"] == "query") {
+        assert_eq!(
+            (&r["schema"], &r["privileges"]),
+            (&json!("system"), &json!(["EXECUTE"]))
+        );
+    }
+    assert_eq!(
+        functions.last().unwrap(),
+        &json!({"catalog": "system", "schema": "builtin", "privileges": ["EXECUTE", "GRANT_EXECUTE"]})
+    );
 }
 
 #[test]
@@ -132,7 +182,7 @@ fn a_grant_that_could_change_a_rule_is_left_out() {
         {"subject": "job_rules_lo.ans", "namespace": "quality_gold", "tables": ["*"],
          "privileges": ["DELETE"]},
         {"subject": "jobx_rules_loans", "namespace": "a", "tables": ["*"], "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "quality_gold", "tables": ["*"], "privileges": ["INSERT"]},
         {"subject": "job_rules_loans", "namespace": "quality_gold", "tables": ["t.*"],
          "privileges": ["SELECT"]},
@@ -224,6 +274,18 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
             "{user} on {catalog}.{schema}"
         );
     }
+    // Its prepare creates those two schemas, and only those.
+    assert_eq!(
+        doc["schemas"],
+        json!([
+            {"user": "qd-admin", "owner": true},
+            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_bronze",
+             "owner": true},
+            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_silver",
+             "owner": true},
+            {"owner": false}
+        ])
+    );
 }
 
 #[test]
@@ -255,4 +317,82 @@ fn a_console_or_lookup_run_user_is_taken_only_by_its_run_name() {
     assert!(on(format!("job_console_{run}"), "quality_gold"));
     assert!(on(format!("job_lookup_{run}"), "quality_gold"));
     assert!(!doc.to_string().contains("job_console_loans"));
+}
+
+/// Core decision 0089's amendment (2026-12-01): a person reads the silver
+/// schemas the core grants, through the read-only `gold` catalog, and
+/// never bronze, a source, another catalog or a write.
+#[test]
+fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
+    let g = grants(json!([
+        {"subject": ANA, "namespace": "quality_gold", "tables": ["v_run_summary"],
+         "privileges": ["SELECT"], "rows": {"column": "dataset", "in": ["loans"]}},
+        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"], "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&g, &[]);
+    assert!(invalid.is_empty());
+    let t = tables(&doc);
+    let silver = t
+        .iter()
+        .find(|r| r["user"] == ANA && r["schema"] == "loans_silver")
+        .expect("a silver rule");
+    assert_eq!(
+        silver,
+        &json!({"user": ANA, "catalog": "gold", "schema": "loans_silver", "table": ".*",
+            "privileges": ["SELECT"]})
+    );
+    let gold = t
+        .iter()
+        .find(|r| r["user"] == ANA && r["schema"] == "quality_gold")
+        .expect("a gold rule");
+    assert_eq!(gold["filter"], "dataset IN ('loans')");
+    let dollar = position(&t, "person-[0-9a-f-]{36}|bi-superset", ".*[$].*");
+    assert!(
+        dollar < position(&t, ANA, ".*"),
+        "no $ table of silver either"
+    );
+    let catalogs = doc["catalogs"].as_array().unwrap();
+    let ana: Vec<&Value> = catalogs.iter().filter(|r| r["user"] == ANA).collect();
+    assert_eq!(
+        ana,
+        [&json!({"user": ANA, "catalog": "gold", "allow": "read-only"})]
+    );
+
+    let refused = grants(json!([
+        {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "_silver", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "lake.loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "lake_maint.loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "src_crm.*", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "src_crm.dbo", "tables": ["*"], "privileges": ["SELECT"]},
+        {"subject": ANA, "namespace": "loans_silver", "tables": ["*"],
+         "privileges": ["SELECT", "INSERT"]},
+        {"subject": ANA, "namespace": "quality_scratch", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&refused, &[]);
+    assert_eq!(invalid.len(), 8);
+    assert!(!tables(&doc).iter().any(|r| r["user"] == ANA));
+    let catalogs = doc["catalogs"].as_array().unwrap();
+    assert!(!catalogs.iter().any(|r| r["user"] == ANA));
+}
+
+/// Core decision 0098, ruling 8: the advisors' directory step's own user
+/// reads its dataset's table; its grant is kept like any job user's.
+#[test]
+fn the_directory_steps_user_gets_its_table() {
+    let g = grants(json!([
+        {"subject": "job_directory_advisors", "namespace": "advisors_silver",
+         "tables": ["staff"], "privileges": ["SELECT"]},
+        {"subject": "job_directory_Advisors", "namespace": "advisors_silver",
+         "tables": ["staff"], "privileges": ["SELECT"]}
+    ]));
+    let (doc, _) = document(&g, &[]);
+    let t = tables(&doc);
+    let r = &t[position(&t, "job_directory_advisors", "(staff)")];
+    assert_eq!(r["schema"], "advisors_silver");
+    assert_eq!(r["privileges"], json!(["SELECT"]));
+    assert!(!t.iter().any(|r| r["user"] == "job_directory_Advisors"));
 }

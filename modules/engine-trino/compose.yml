@@ -22,7 +22,12 @@
 #   by the same name (a network alias), not through Traefik.
 # - `lake-proxy`: in the coordinator's network namespace, the loopback way
 #   to the lake's gate with the machine's certificate (proxy/).
-# - `rules`: Trino's rules, merged from the core's grants (trino-rules).
+# - `rules`: Trino's rules, merged from the core's grants (trino-rules),
+#   and the coordinator's query events, whose reads of silver by people it
+#   reports to the core's audit (trino/etc/event-listener.properties). It
+#   takes events only with the secret trino-events-secret, which only the
+#   coordinator and it get: the runner shares the machine's certificate,
+#   so a certificate could not tell the coordinator apart.
 # - `runner`: the job runners (trino-job-runner); scale with --scale.
 #
 # Required environment (the module's .env): QD_MACHINE_DIR (the master's
@@ -80,6 +85,9 @@ secrets:
     file: ${QD_SECRETS_DIR:?}/lake-query-engine-access-key
   lake-query-engine-secret-key:
     file: ${QD_SECRETS_DIR:?}/lake-query-engine-secret-key
+  # Only the coordinator and the rules service: the query events' secret.
+  trino-events-secret:
+    file: ${QD_SECRETS_DIR:?}/trino-events-secret
   oidc-machine-secret:
     file: ${QD_SECRETS_DIR:?}/oidc-machine-secret
 
@@ -98,7 +106,7 @@ services:
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 443
     stop_grace_period: 2m
-    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key]
+    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key, trino-events-secret]
     environment:
       TRINO_TIER: ${TRINO_TIER:-s}
       TRINO_NODE_ID: coordinator
@@ -158,13 +166,20 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["/usr/local/bin/trino-rules"]
+    # Its metrics (core decision 0102): HTTPS on 9464 with the master's
+    # machine certificate, a client certificate of the CA required.
+    labels:
+      - "qd.metrics.port=9464"
+      - "qd.metrics.scheme=https"
     networks: [engine]
-    secrets: [oidc-machine-secret]
+    secrets: [oidc-machine-secret, trino-events-secret]
     environment:
       CORE_URL: ${QD_CORE_URL:?}
       QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       RULES_LISTEN: 0.0.0.0:8070
+      QD_METRICS_ADDR: 0.0.0.0:9464
+      QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
@@ -177,6 +192,11 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     entrypoint: ["/usr/local/bin/trino-job-runner"]
+    # Its metrics (core decision 0102): HTTPS on 9464 with the master's
+    # machine certificate, a client certificate of the CA required.
+    labels:
+      - "qd.metrics.port=9464"
+      - "qd.metrics.scheme=https"
     networks: [engine]
     stop_grace_period: 2m
     secrets: [oidc-machine-secret]
@@ -189,6 +209,8 @@ services:
       TRINO_VERSION: "484"
       TRINO_TIER: ${TRINO_TIER:-s}
       RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
+      QD_METRICS_ADDR: 0.0.0.0:9464
+      QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro

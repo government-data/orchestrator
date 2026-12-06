@@ -27,6 +27,9 @@ provides:
       protocols: [trino-internal]
 
 requires:
+  # The core it runs against (sdk decision 0026: every module requires
+  # it; its /v1 API as of 1.4.0).
+  core: ">=1.4.0"
   capabilities:
     - name: lake
       version: 1
@@ -64,8 +67,22 @@ secrets:
     - name: lake-query-engine-secret-key
       bytes: 32
       critical: true
+    # The coordinator's secret for its query events to the rules service
+    # (trino/etc/event-listener.properties), so no other container on the
+    # module's network can add rows to the core's audit. Only these two
+    # services read it; a restore that loses it makes a new one for both.
+    - name: trino-events-secret
+      bytes: 32
+      critical: false
 
 # No `topology`: every service runs on the master. Workers are query-trino's.
+
+# The coordinator's name on the master, trino.<internal domain> (quality-sdk
+# decision 0019 point 6): the agent writes a TCP router in its route file
+# that passes TLS with that SNI, unterminated, to coordinator:443. Workers,
+# BI consumers and the sql-query endpoint above reach the coordinator by it.
+internal_hosts:
+  - { prefix: trino, service: coordinator, port: 443 }
 
 data:
   volumes:

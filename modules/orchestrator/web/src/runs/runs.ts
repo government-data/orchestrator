@@ -4,7 +4,10 @@ import { formatSeconds } from "../flows/flows";
 /** States still open: their screens follow them. */
 export const isOpen = (state: RunState) => state === "queued" || state === "running";
 
-/** The badge a state is shown with (always with its text). */
+/** The badge a state is shown with (always with its text), in the
+ * previous orchestrator web's colours: open ones in the accent, a stop
+ * asked for or a time limit as a warning, a failure or a lost run as a
+ * refusal. */
 export function stateBadge(state: RunState): string {
   switch (state) {
     case "succeeded":
@@ -13,11 +16,11 @@ export function stateBadge(state: RunState): string {
     case "running":
       return "badge--active";
     case "failed":
-    case "timed_out":
     case "lost":
       return "badge--bad";
+    case "timed_out":
     case "cancelled":
-      return "";
+      return "badge--warn";
   }
 }
 

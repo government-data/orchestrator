@@ -100,7 +100,8 @@ pub async fn serve(
         .with_sealer(Arc::new(settings.sealer))
         .with_metrics(Arc::clone(&metrics));
     let modules = HttpModuleList::new(http.clone(), base, Arc::clone(&token));
-    let schedules = HttpCoreSchedules::new(http.clone(), base, token);
+    // The schedules are the quality module's (core decision 0107).
+    let schedules = HttpCoreSchedules::new(http.clone(), &settings.quality_base, token);
     let scheduler = Scheduler::new(store.clone(), SystemClock)
         .with_modules(Arc::new(modules))
         .with_core_schedules(Arc::new(schedules))
@@ -171,13 +172,11 @@ async fn core_flow_at_start(store: &PgStore, flow: Option<&str>) -> Result<(), S
     Ok(())
 }
 
-/// The metrics, written to the metrics file when there is one.
+/// The metrics, served on their port when `QD_METRICS_ADDR` names one.
 fn metrics() -> Arc<Metrics> {
     let mut registry = prometheus_client::registry::Registry::default();
     let metrics = Metrics::register(&mut registry);
-    if let Some(file) = crate::metrics_file(registry) {
-        file.spawn();
-    }
+    crate::serve_metrics(registry);
     metrics
 }
 

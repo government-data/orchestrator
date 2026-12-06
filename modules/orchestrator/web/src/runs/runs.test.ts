@@ -17,9 +17,10 @@ describe("runs", () => {
     expect(isOpen("queued") && isOpen("running")).toBe(true);
     expect(isOpen("succeeded") || isOpen("lost")).toBe(false);
     expect(stateBadge("failed")).toBe("badge--bad");
-    expect(stateBadge("timed_out")).toBe("badge--bad");
+    expect(stateBadge("lost")).toBe("badge--bad");
+    expect(stateBadge("timed_out")).toBe("badge--warn");
     expect(stateBadge("succeeded")).toBe("badge--good");
-    expect(stateBadge("cancelled")).toBe("");
+    expect(stateBadge("cancelled")).toBe("badge--warn");
   });
 
   it("counts how long a run ran, or runs until now", () => {

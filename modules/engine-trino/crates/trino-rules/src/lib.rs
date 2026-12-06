@@ -12,12 +12,15 @@
 //!    grant (a report user also reads its tables' `$snapshots`; a
 //!    dataset's maintenance user also owns the tables of its own bronze
 //!    and silver schemas, to create and alter them);
-//! 4. people: each grant on `gold`, with its row filter;
+//! 4. people: each grant on `gold` (`quality_gold` with its row filter, and
+//!    the silver schemas of the datasets the core says they may read);
 //! 5. `bi-superset`: gold's tables listed, no row read (`filter: false`);
 //! 6. the engine modules' own grants;
 //! 7. nothing for anyone else.
 //!
-//! Plus catalog rules from the grants, `queries` (everyone `execute`,
+//! Plus schema rules (`qd-admin` owns every one, a dataset's maintenance
+//! user its own bronze and silver schemas of `lake_maint`, to create them),
+//! catalog rules from the grants, `queries` (everyone `execute`,
 //! `qd-admin` `view` and `kill`; owners always see and kill their own),
 //! session properties for `qd-admin` only, functions of `system.builtin`
 //! only (so connectors' `query()` is refused) and no procedure.
@@ -60,10 +63,11 @@ pub struct Rows {
 /// A neutral grant, as the core serves it: `subject` may use `privileges`
 /// on `tables` of `namespace`, limited to `rows`.
 ///
-/// `namespace` is a schema of the warehouse (`quality_gold`), whose
-/// catalog follows from the subject (people: `gold`; `job_maint_*`:
-/// `lake_maint`; other job users: `lake`), or `<catalog>.<schema>` for
-/// another catalog (a source's `src_<source>`, schema `*` for all).
+/// `namespace` is a schema of the warehouse (`quality_gold`,
+/// `<dataset>_silver`), whose catalog follows from the subject (people:
+/// `gold`; `job_maint_*`: `lake_maint`; other job users: `lake`), or
+/// `<catalog>.<schema>` for another catalog (a source's `src_<source>`,
+/// schema `*` for all).
 /// `tables` is `["*"]` or table names.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -124,7 +128,8 @@ pub(crate) fn subject(s: &str) -> Option<Subject> {
     }
     let (kind, name) = rest.split_once('_')?;
     let known = match kind {
-        "rules" | "report" | "extract" | "sample" | "maint" | "source" => is_name(name),
+        "rules" | "report" | "extract" | "sample" | "maint" | "source" | "domains"
+        | "directory" => is_name(name),
         // One run's own user (rulings 84 and 102): `r` and the run's 32 hex
         // digits, as Trino's user mapping takes it.
         "console" | "lookup" => is_run(name),
@@ -162,10 +167,16 @@ impl Grant {
         if !is_name(catalog) || !(schema == "*" || is_name(schema)) {
             return bad("namespace: [a-z0-9_] names");
         }
-        // People never reach silver or bronze (core decision 0090, 7.4).
-        let gold = catalog == "gold" && schema == "quality_gold";
+        // People read `gold`'s `quality_gold` and a dataset's silver schema
+        // through the read-only `gold` catalog, never bronze or a source
+        // (core decision 0090, 7.4, and 0089's amendment of 2026-12-01).
+        let readable = schema == "quality_gold"
+            || schema
+                .strip_suffix("_silver")
+                .is_some_and(|d| !d.is_empty());
+        let gold = catalog == "gold" && readable;
         if who == Subject::Person && (!gold || self.privileges != [Privilege::Select]) {
-            return bad("a person reads gold.quality_gold only");
+            return bad("a person reads gold.quality_gold or gold.<dataset>_silver only");
         }
         if self.tables.is_empty() || !self.tables.iter().all(|t| t == "*" || is_table(t)) {
             return bad("tables: * or [a-z0-9_] names, or a name with `$refs`");

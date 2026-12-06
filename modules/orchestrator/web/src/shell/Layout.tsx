@@ -1,26 +1,29 @@
 import { A } from "@solidjs/router";
 import { For, type ParentComponent } from "solid-js";
 import { LANGS, lang, setLang, t } from "../i18n";
+import { Icon, type IconName } from "./icons";
 
-/** The screens' menu (the routes in App.tsx). */
-const NAV = [
-  { path: "/flows", key: "nav.flows" },
-  { path: "/runs", key: "nav.runs" },
-  { path: "/import", key: "nav.import" },
+/** The screens' menu (the routes in App.tsx); a flow's runs are in its
+ * page, and every run is still at `/runs`. */
+const NAV: { path: string; key: string; icon: IconName }[] = [
+  { path: "/flows", key: "nav.flows", icon: "flows" },
 ];
 
 export const Layout: ParentComponent = (props) => (
   <div class="admin">
     <aside class="sidebar">
       <A class="sidebar__brand" href="/flows">
-        <img src="/orchestrator/icon.svg" alt="" width="28" height="28" />
-        {t("app.name")}
+        <img class="sidebar__mark" src="/orchestrator/icon.svg" alt="" width="22" height="22" />
+        <span>{t("app.name")}</span>
       </A>
       <nav class="sidebar__nav" aria-label={t("nav.label")}>
         <For each={NAV}>
           {(item) => (
             <A class="nav-link" activeClass="nav-link--active" href={item.path}>
-              {t(item.key)}
+              <span class="nav-link__icon">
+                <Icon name={item.icon} size={18} stroke={1.5} />
+              </span>
+              <span>{t(item.key)}</span>
             </A>
           )}
         </For>

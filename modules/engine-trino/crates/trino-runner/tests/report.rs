@@ -145,6 +145,26 @@ async fn a_failed_job_reports_where_it_failed_and_its_class() {
 }
 
 #[tokio::test]
+async fn a_failed_statement_logs_trinos_error_name_and_type_never_its_message() {
+    let core = FakeCore::new(evaluate(), vec![]);
+    let (runner, fake, trino) = setup(core.clone());
+    script(&trino);
+    trino.on(
+        "INSERT 42",
+        vec![Script::Failed("TABLE_NOT_FOUND", "USER_ERROR")],
+    );
+    let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
+    run_one(&runner).await;
+    let r = fake.run(&run).unwrap();
+    assert_eq!(r.error_class.as_deref(), Some("statement_failed"));
+    let lines: Vec<&str> = r.logs.iter().map(|l| l.line.as_str()).collect();
+    assert!(
+        lines.contains(&"statement insert failed: TABLE_NOT_FOUND (USER_ERROR): statement_failed"),
+        "{lines:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_job_cut_by_the_system_is_not_reported() {
     let core = FakeCore::new(evaluate(), vec![]);
     let (runner, fake, trino) = setup(core.clone());
@@ -187,8 +207,8 @@ async fn a_resumed_attempt_reports_the_earlier_statements_done_without_rows() {
 async fn a_report_is_sent_again_until_the_core_keeps_it() {
     let core = FakeCore::new(bundle(json!([write("a", "INSERT a")])), vec![]);
     *core.answers.lock().unwrap() = vec![
-        Err(CoreError("report: HTTP 503".into())),
-        Err(CoreError("report: HTTP 503".into())),
+        Err(CoreError::answered("report", 503)),
+        Err(CoreError::answered("report", 503)),
     ];
     let (runner, fake, trino) = setup(core.clone());
     trino.on("INSERT a", vec![Script::Count(1)]);
@@ -226,7 +246,7 @@ async fn a_refused_report_fails_a_done_run_and_keeps_a_failed_runs_class() {
 async fn a_core_that_never_answers_fails_the_run_after_five_sends() {
     let core = FakeCore::new(bundle(json!([write("a", "INSERT a")])), vec![]);
     *core.answers.lock().unwrap() = (0..5)
-        .map(|_| Err(CoreError("report: HTTP 503".into())))
+        .map(|_| Err(CoreError::answered("report", 503)))
         .collect();
     let (runner, fake, trino) = setup(core.clone());
     trino.on("INSERT a", vec![Script::Count(1)]);

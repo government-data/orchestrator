@@ -5,18 +5,38 @@
 //! into the lookup's values read as one quoted SQL literal, which Trino
 //! hashes with the findings key. It is held only while the run runs:
 //! never in a log, the progress detail, the report, the metrics, an error
-//! or a `Debug`.
+//! or a `Debug`. Gold's install (`install`, core decision 0090, ruling of
+//! 2026-12-01 on gap B) has `key` placeholders instead: the findings key,
+//! from the run's secrets, written as one `X'<hex>'` literal into its one
+//! write, held as the document is.
 
 use std::collections::BTreeMap;
 
-use engine_runner::Outcome;
+use engine_runner::{Outcome, RunContext};
 
 use crate::bundle::{Bundle, PlaceholderType};
-use crate::engine::{transient, TrinoEngine};
+use crate::engine::{core_down, TrinoEngine};
 use crate::ports::{Core, Trino};
 
 /// The only kind whose bundle may carry a `text` placeholder.
 pub(crate) const ENTITY_KEY: &str = "entity_key";
+
+/// The only kind whose bundle may carry a `key` placeholder: gold's
+/// install (core decision 0090, ruling of 2026-12-01 on gap B).
+pub(crate) const INSTALL: &str = "install";
+
+/// The name the findings key goes by among the run's secrets.
+const FINDINGS_KEY: &str = "findings_key";
+
+/// The findings key as a `varbinary` literal, if it is 32 bytes written
+/// as 64 lower-case hex digits, as the core gives it.
+fn key_literal(hex: &str) -> Option<String> {
+    let ok = hex.len() == 64
+        && hex
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+    ok.then(|| format!("X'{hex}'"))
+}
 
 /// The longest document the core takes, in characters.
 const MAX_CHARS: usize = 64;
@@ -55,6 +75,11 @@ impl Texts {
     pub(crate) fn get(&self, name: &str) -> Option<&str> {
         self.0.get(name).map(String::as_str)
     }
+
+    /// A literal the run made itself (a domains read's outcome).
+    pub(crate) fn insert(&mut self, name: String, literal: String) {
+        self.0.insert(name, literal);
+    }
 }
 
 impl std::fmt::Debug for Texts {
@@ -64,9 +89,48 @@ impl std::fmt::Debug for Texts {
 }
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
-    /// The literals of `bundle`'s `text` placeholders: the run's document,
-    /// asked once, for each. Nothing is asked for a bundle without one.
-    pub(crate) async fn texts(&self, job: &str, bundle: &Bundle) -> Result<Texts, Outcome> {
+    /// The literals of `bundle`'s `text` placeholders, the run's document
+    /// asked once, and of its `key` placeholders, the findings key from the
+    /// run's secrets. Nothing is asked for a bundle without them.
+    pub(crate) async fn texts(
+        &self,
+        job: &str,
+        bundle: &Bundle,
+        ctx: &RunContext,
+    ) -> Result<Texts, Outcome> {
+        let mut texts = self.documents(job, bundle, ctx).await?;
+        let keys: Vec<&str> = bundle
+            .placeholders
+            .iter()
+            .filter(|p| p.kind == PlaceholderType::Key)
+            .map(|p| p.name.as_str())
+            .collect();
+        if keys.is_empty() {
+            return Ok(texts);
+        }
+        let secrets = self
+            .core
+            .credentials(job)
+            .await
+            .map_err(|e| core_down(ctx, &e))?;
+        let literal = secrets
+            .iter()
+            .find(|c| c.name == FINDINGS_KEY)
+            .and_then(|c| key_literal(&c.current))
+            .ok_or_else(|| Outcome::failed("findings_key_invalid"))?;
+        for n in keys {
+            texts.0.insert(n.to_string(), literal.clone());
+        }
+        Ok(texts)
+    }
+
+    /// The `text` placeholders' literals: the run's document.
+    async fn documents(
+        &self,
+        job: &str,
+        bundle: &Bundle,
+        ctx: &RunContext,
+    ) -> Result<Texts, Outcome> {
         let names: Vec<&str> = bundle
             .placeholders
             .iter()
@@ -80,7 +144,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             Ok(Some(d)) => d,
             // Given once already: a repeated attempt cannot look it up.
             Ok(None) => return Err(Outcome::failed("document_gone")),
-            Err(_) => return Err(transient("core_unavailable")),
+            Err(e) => return Err(core_down(ctx, &e)),
         };
         let literal = document
             .literal()

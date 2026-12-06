@@ -2,10 +2,12 @@
 //! routes for the job runner and the rules service over mTLS with the
 //! machine's certificate, and Trino's protocol through `trino-client`.
 //!
-//! The core's routes (on its `internal` entry point, under `CORE_URL`),
-//! each called with a machine token of the module's OIDC client for the
-//! audience `core` (core decision 0090, ruling 97; client credentials at
-//! the provider):
+//! The quality module's routes (core decision 0107: quality left the core;
+//! on the `internal` entry point, under `QUALITY_URL`, by default the
+//! quality module's prefix on the core's host), each called with a machine
+//! token of the module's OIDC client for the audience `core` (core decision
+//! 0090, ruling 97; client credentials at the provider), which quality
+//! checks against the provider's keys:
 //!
 //! | Call | Answer |
 //! | --- | --- |
@@ -16,42 +18,34 @@
 //! | `POST /internal/quality/v1/runs/{run}/document` | `{"document"}` once; `410 gone` after (an `entity_key` run's typed document, never logged) |
 //! | `POST /internal/quality/v1/runs/{run}/report` `{digest, state, statements, snapshots, error_class?}` | `204`; `409 already_reported` when kept before |
 //! | `GET /internal/quality/v1/job-grants` | `{"grants": [<neutral grant>…]}` |
+//! | `POST /internal/quality/v1/silver-reads` `{query_id, user, created_at, statement_digest, rows, client_address?, source?, reads}` | `{"recorded", "already"}` (a person's read of silver, [`events`]) |
 //!
-//! The provider's keys are its JWKS (`<issuer>/oauth/jwks`).
-
-use std::collections::BTreeMap;
-use std::path::Path;
+//! The bundles' keys are the quality module's JWKS
+//! (`GET /internal/quality/v1/jwks`, ES256), not the provider's.
 
 use async_trait::async_trait;
+use engine_runner::PortToken;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::BTreeMap;
+use std::time::Duration;
 use tokio::sync::Mutex;
-use trino_client::TrinoClient;
 use trino_runner::{
-    Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, Keys, RunReport,
-    SignedBundle, Trino, TrinoFailure, TrinoUser,
+    Core, CoreError, Credential, Delivery, Document, JobRequest, JobToken, Keys, RunReport,
+    SignedBundle, TrinoUser,
 };
 
+pub mod dns;
+mod env;
+pub mod events;
 pub mod guard;
 pub mod rules;
+mod trino;
 
-/// An HTTP client that presents the machine's certificate (`machine.pem`:
-/// certificate then key) and trusts the installation's CA (`ca.crt`), both
-/// in the node agent's directory.
-pub fn machine_client(dir: &Path) -> Result<reqwest::Client, String> {
-    let read = |f: &str| std::fs::read(dir.join(f)).map_err(|e| format!("{f}: {e}"));
-    let identity = reqwest::Identity::from_pem(&read("machine.pem")?)
-        .map_err(|_| "machine.pem: not a certificate and key".to_string())?;
-    let ca = reqwest::Certificate::from_pem(&read("ca.crt")?)
-        .map_err(|_| "ca.crt: not a certificate".to_string())?;
-    reqwest::Client::builder()
-        .use_rustls_tls()
-        .identity(identity)
-        .add_root_certificate(ca)
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
-        .map_err(|e| e.to_string())
-}
+pub use env::{
+    core_from_env, machine_client, machine_client_credentials, quality_url, setting, setting_or,
+};
+pub use trino::ClientTrino;
 
 /// The module's OIDC machine client (decision 0009): its id and secret.
 #[derive(Clone)]
@@ -73,6 +67,9 @@ impl std::fmt::Debug for MachineClient {
 pub const JOBS_AUDIENCE: &str = "core";
 /// The audience of the core's job grants route, the same (ruling 97).
 pub const GRANTS_AUDIENCE: &str = JOBS_AUDIENCE;
+/// The audience of the engine port: the `token-audience` the orchestrator
+/// declares for the capability `orchestration`.
+pub const ORCHESTRATION_AUDIENCE: &str = "orchestrator";
 
 /// The core's routes for the job runner and the rules service.
 #[derive(Debug, Clone)]
@@ -87,7 +84,7 @@ pub struct HttpCore {
 }
 
 fn failed(what: &str, e: reqwest::Error) -> CoreError {
-    CoreError(format!("{what}: {}", e.without_url()))
+    CoreError::down(format!("{what}: {}", e.without_url()))
 }
 
 impl HttpCore {
@@ -122,12 +119,17 @@ impl HttpCore {
             .await
             .map_err(|e| failed("token", e))?;
         if !res.status().is_success() {
-            return Err(CoreError(format!("token: HTTP {}", res.status().as_u16())));
+            // The provider refusing the machine client itself (400, 401:
+            // `invalid_client`) is its configuration: refused for good.
+            let status = res.status().as_u16();
+            let mut e = CoreError::answered("token", status);
+            e.refused |= status == 401;
+            return Err(e);
         }
         let v: Value = res.json().await.map_err(|e| failed("token", e))?;
         let token = v["access_token"]
             .as_str()
-            .ok_or_else(|| CoreError("token: shape".into()))?
+            .ok_or_else(|| CoreError::down("token: shape"))?
             .to_string();
         let secs = v["expires_in"]
             .as_u64()
@@ -137,6 +139,21 @@ impl HttpCore {
         let until = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
         held.insert(audience, (token.clone(), until));
         Ok(token)
+    }
+
+    /// The core's answer `status` to `call` as an error. A 401 means the
+    /// core no longer takes the machine token held for `audience`: it is
+    /// dropped, so that the next call (a repeated run) asks a new one.
+    async fn answered(
+        &self,
+        audience: &'static str,
+        call: &str,
+        status: reqwest::StatusCode,
+    ) -> CoreError {
+        if status == reqwest::StatusCode::UNAUTHORIZED {
+            self.tokens.lock().await.remove(audience);
+        }
+        CoreError::answered(call, status.as_u16())
     }
 
     async fn get(&self, path: &str, body: Option<Value>) -> Result<Value, CoreError> {
@@ -159,8 +176,15 @@ impl HttpCore {
             .send()
             .await
             .map_err(|e| failed(path, e))?;
-        if !res.status().is_success() {
-            return Err(CoreError(format!("{path}: HTTP {}", res.status().as_u16())));
+        let status = res.status();
+        if !status.is_success() {
+            let e = self.answered(audience, path, status).await;
+            if !status.is_client_error() {
+                return Err(e);
+            }
+            // The refusal's class, a name only (`CoreError::with_class`).
+            let body = res.json::<Value>().await.ok();
+            return Err(e.with_class(body.as_ref().and_then(|v| v["error"].as_str())));
         }
         res.json().await.map_err(|e| failed(path, e))
     }
@@ -187,8 +211,8 @@ impl HttpCore {
             return Ok(Delivery::Kept);
         }
         let retried = status.is_server_error() || matches!(status.as_u16(), 408 | 429);
-        if retried || !status.is_client_error() {
-            return Err(CoreError(format!("{path}: HTTP {}", status.as_u16())));
+        if retried || !status.is_client_error() || status.as_u16() == 401 {
+            return Err(self.answered(JOBS_AUDIENCE, path, status).await);
         }
         let error = res
             .json::<Value>()
@@ -210,7 +234,23 @@ impl HttpCore {
         let v = self
             .call(GRANTS_AUDIENCE, "/internal/quality/v1/job-grants", None)
             .await?;
-        serde_json::from_value(v["grants"].clone()).map_err(|_| CoreError("grants: shape".into()))
+        serde_json::from_value(v["grants"].clone()).map_err(|_| CoreError::down("grants: shape"))
+    }
+}
+
+/// The module's machine token for the engine port, from the same machine
+/// client and provider as the core's calls. A token that cannot be had is
+/// none: the engine port then takes the machine's certificate alone.
+#[async_trait]
+impl PortToken for HttpCore {
+    async fn token(&self) -> Option<String> {
+        match self.machine_token(ORCHESTRATION_AUDIENCE).await {
+            Ok(token) => Some(token),
+            Err(e) => {
+                tracing::debug!(error = %e, "no machine token for the engine port");
+                None
+            }
+        }
     }
 }
 
@@ -224,7 +264,7 @@ fn run_path(run: &str, what: &str) -> Result<String, CoreError> {
     if safe {
         Ok(format!("/internal/quality/v1/runs/{run}/{what}"))
     } else {
-        Err(CoreError("not a run id".into()))
+        Err(CoreError::invalid("not a run id"))
     }
 }
 
@@ -251,31 +291,34 @@ impl Core for HttpCore {
                 jws: jws.to_string(),
                 digest: digest.to_string(),
             }),
-            _ => Err(CoreError("bundle: shape".into())),
+            _ => Err(CoreError::down("bundle: shape")),
         }
     }
 
     async fn keys(&self) -> Result<Keys, CoreError> {
         let res = self
             .http
-            .get(format!("{}/oauth/jwks", self.issuer))
+            .get(format!("{}/internal/quality/v1/jwks", self.base))
             .send()
             .await
             .map_err(|e| failed("jwks", e))?;
         if !res.status().is_success() {
-            return Err(CoreError(format!("jwks: HTTP {}", res.status().as_u16())));
+            return Err(CoreError::answered("jwks", res.status().as_u16()));
         }
         let v: Value = res.json().await.map_err(|e| failed("jwks", e))?;
         Ok(Keys::from_jwks(&v))
     }
 
-    async fn token(&self, job: &str, user: TrinoUser) -> Result<String, CoreError> {
+    async fn token(&self, job: &str, user: TrinoUser) -> Result<JobToken, CoreError> {
         let body = json!({"user": user.as_str()});
         let v = self.get(&run_path(job, "trino-token")?, Some(body)).await?;
-        v["access_token"]
-            .as_str()
-            .map(str::to_string)
-            .ok_or_else(|| CoreError("token: shape".into()))
+        match (v["access_token"].as_str(), v["expires_in"].as_u64()) {
+            (Some(token), Some(secs)) => Ok(JobToken {
+                token: token.to_string(),
+                expires_in: Duration::from_secs(secs),
+            }),
+            _ => Err(CoreError::down("token: shape")),
+        }
     }
 
     async fn report(&self, job: &str, report: &RunReport) -> Result<Delivery, CoreError> {
@@ -309,8 +352,8 @@ impl Core for HttpCore {
             .map_err(|e| failed("document", e))?;
         match res.status().as_u16() {
             410 => return Ok(None),
-            s if !res.status().is_success() => {
-                return Err(CoreError(format!("document: HTTP {s}")));
+            _ if !res.status().is_success() => {
+                return Err(self.answered(JOBS_AUDIENCE, "document", res.status()).await);
             }
             _ => {}
         }
@@ -318,13 +361,13 @@ impl Core for HttpCore {
         let v: Value = res
             .json()
             .await
-            .map_err(|_| CoreError("document: shape".into()))?;
+            .map_err(|_| CoreError::down("document: shape"))?;
         match v {
             Value::Object(mut o) => match o.remove("document") {
                 Some(Value::String(d)) => Ok(Some(Document::new(d))),
-                _ => Err(CoreError("document: shape".into())),
+                _ => Err(CoreError::down("document: shape")),
             },
-            _ => Err(CoreError("document: shape".into())),
+            _ => Err(CoreError::down("document: shape")),
         }
     }
 
@@ -333,7 +376,7 @@ impl Core for HttpCore {
             .get(&run_path(job, "source-secrets")?, Some(json!({})))
             .await?;
         let mut s: WireSecrets =
-            serde_json::from_value(v).map_err(|_| CoreError("source secrets: shape".into()))?;
+            serde_json::from_value(v).map_err(|_| CoreError::down("source secrets: shape"))?;
         Ok(s.current
             .into_iter()
             .map(|(name, current)| Credential {
@@ -343,89 +386,4 @@ impl Core for HttpCore {
             })
             .collect())
     }
-}
-
-/// Trino through `trino-client`.
-#[derive(Debug, Clone)]
-pub struct ClientTrino(pub TrinoClient);
-
-fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
-    TrinoFailure {
-        kind: e.kind().to_string(),
-    }
-}
-
-#[async_trait]
-impl Trino for ClientTrino {
-    async fn run(
-        &self,
-        token: &str,
-        sql: &str,
-        extra: &[(String, String)],
-        started: &(dyn for<'q> Fn(&'q str) + Send + Sync),
-    ) -> Result<Answer, TrinoFailure> {
-        let extra: Vec<(&str, &str)> = extra
-            .iter()
-            .map(|(n, v)| (n.as_str(), v.as_str()))
-            .collect();
-        let a = self
-            .0
-            .run(token, sql, &extra, |id| started(id))
-            .await
-            .map_err(|e| failure(&e))?;
-        Ok(Answer {
-            query_id: a.query_id,
-            update_type: a.update_type,
-            columns: a
-                .columns
-                .into_iter()
-                .map(|c| (c.name, c.type_name))
-                .collect(),
-            rows: a.rows,
-        })
-    }
-
-    async fn kill(&self, token: &str, id: &str) -> Result<(), TrinoFailure> {
-        self.0.kill(token, id).await.map_err(|e| failure(&e))
-    }
-
-    async fn ended(&self, token: &str, id: &str) -> Result<bool, TrinoFailure> {
-        self.0.query_ended(token, id).await.map_err(|e| failure(&e))
-    }
-}
-
-/// A setting from the environment, or why the service cannot start.
-pub fn setting(name: &str) -> Result<String, String> {
-    std::env::var(name).map_err(|_| format!("{name} is not set"))
-}
-
-/// A setting, or its default.
-#[must_use]
-pub fn setting_or(name: &str, default: &str) -> String {
-    std::env::var(name).unwrap_or_else(|_| default.to_string())
-}
-
-/// The module's machine client from the agent's environment and secret
-/// file (`QD_OIDC_MACHINE_CLIENT_ID`, `/run/secrets/oidc-machine-secret`).
-pub fn machine_client_credentials() -> Result<MachineClient, String> {
-    let file = setting_or(
-        "QD_OIDC_MACHINE_SECRET_FILE",
-        "/run/secrets/oidc-machine-secret",
-    );
-    let secret = std::fs::read_to_string(&file).map_err(|e| format!("{file}: {e}"))?;
-    Ok(MachineClient {
-        id: setting("QD_OIDC_MACHINE_CLIENT_ID")?,
-        secret: secret.trim().to_string(),
-    })
-}
-
-/// The core from the environment: `CORE_URL`, `QD_OIDC_ISSUER` and the
-/// machine client, over `http`.
-pub fn core_from_env(http: reqwest::Client) -> Result<HttpCore, String> {
-    Ok(HttpCore::new(
-        http,
-        &setting("CORE_URL")?,
-        &setting("QD_OIDC_ISSUER")?,
-        machine_client_credentials()?,
-    ))
 }

@@ -38,34 +38,44 @@ export const Runs = () => {
   return (
     <Page title={t("runs.title")} subtitle={t("runs.subtitle")}>
       <Problem error={runs.error ?? folders.error} />
-      <div class="filters">
-        <label class="field">
-          {t("flows.folder")}
-          <select value={params.folder ?? ""} onChange={(e) => set({ folder: e.currentTarget.value || undefined })}>
-            <option value="">{t("flows.allFolders")}</option>
-            <For each={folders.latest ?? []}>{(f) => <option value={f.id}>{f.name}</option>}</For>
-          </select>
-        </label>
-        <label class="field">
-          {t("runs.state")}
-          <select value={params.state ?? ""} onChange={(e) => set({ state: e.currentTarget.value || undefined })}>
-            <option value="">{t("runs.allStates")}</option>
-            <For each={RUN_STATES}>{(s) => <option value={s}>{t(`runs.states.${s}`)}</option>}</For>
-          </select>
-        </label>
-        <label class="field">
-          {t("runs.from")}
-          <input type="date" value={params.from ?? ""} onChange={(e) => set({ from: e.currentTarget.value || undefined })} />
-        </label>
-        <label class="field">
-          {t("runs.to")}
-          <input type="date" value={params.to ?? ""} onChange={(e) => set({ to: e.currentTarget.value || undefined })} />
-        </label>
+      <div class="toolbar">
+        <select
+          aria-label={t("flows.folder")}
+          value={params.folder ?? ""}
+          onChange={(e) => set({ folder: e.currentTarget.value || undefined })}
+        >
+          <option value="">{t("flows.allFolders")}</option>
+          <For each={folders.latest ?? []}>{(f) => <option value={f.id}>{f.name}</option>}</For>
+        </select>
+        <select
+          aria-label={t("runs.state")}
+          value={params.state ?? ""}
+          onChange={(e) => set({ state: e.currentTarget.value || undefined })}
+        >
+          <option value="">{t("runs.allStates")}</option>
+          <For each={RUN_STATES}>{(s) => <option value={s}>{t(`runs.states.${s}`)}</option>}</For>
+        </select>
         <Show when={params.flow}>
-          <button type="button" class="btn" onClick={() => set({ flow: undefined })}>
+          <button type="button" class="btn btn--sm" onClick={() => set({ flow: undefined })}>
             {t("runs.allFlows")}
           </button>
         </Show>
+        <Show when={runs.latest}>
+          {(r) => (
+            <span class="muted" aria-live="polite">
+              {t("runs.count", { count: r().total })}
+            </span>
+          )}
+        </Show>
+        <span class="toolbar__spacer" />
+        <label class="toolbar__labelled">
+          {t("runs.from")}
+          <input type="date" value={params.from ?? ""} onChange={(e) => set({ from: e.currentTarget.value || undefined })} />
+        </label>
+        <label class="toolbar__labelled">
+          {t("runs.to")}
+          <input type="date" value={params.to ?? ""} onChange={(e) => set({ to: e.currentTarget.value || undefined })} />
+        </label>
       </div>
       <div class="card table-wrap">
         <table class="table">
@@ -77,6 +87,7 @@ export const Runs = () => {
               <th>{t("runs.queuedAt")}</th>
               <th>{t("runs.duration")}</th>
               <th>{t("runs.attempt")}</th>
+              <th>{t("run.runner")}</th>
             </tr>
           </thead>
           <tbody>
@@ -84,7 +95,7 @@ export const Runs = () => {
               each={runs.latest?.runs ?? []}
               fallback={
                 <tr>
-                  <td colSpan={6} class="muted">
+                  <td colSpan={7} class="empty">
                     {runs.loading ? t("app.loading") : t("runs.none")}
                   </td>
                 </tr>
@@ -104,6 +115,7 @@ export const Runs = () => {
                   <td>{formatDateTime(run.queued_at)}</td>
                   <td>{durationText(runSeconds(run, Date.now()))}</td>
                   <td>{run.attempt}</td>
+                  <td class="mono">{run.runner ?? <span class="muted">—</span>}</td>
                 </tr>
               )}
             </For>

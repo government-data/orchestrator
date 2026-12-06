@@ -58,6 +58,12 @@ pub enum Expects {
     /// core's rows route with the answer's column names, every value as
     /// text.
     Text { max_rows: u64 },
+    /// A read of a cut's distinct e-mail domains (core decision 0097): one
+    /// `varchar` column `domain`, at most `max_rows` (never above
+    /// [`crate::MAX_DOMAINS`]), run as the job's own user, only in a
+    /// `domains` bundle. The runner resolves each by DNS for the bundle's
+    /// `domains` placeholder; its rows go nowhere else.
+    Domains { max_rows: u64 },
     /// A statement that changes the catalog or a table's layout: no rows.
     Done,
 }
@@ -112,13 +118,19 @@ pub struct OnlyIfRows {
 /// A placeholder's type: a snapshot id or a `bigint`, decimal integers of
 /// at most 19 digits filled from an earlier answer (only a `bigint` may be
 /// negative), or `text`, an entity lookup's typed document (rulings 81 and
-/// 102), filled from the run's document route as a quoted literal.
+/// 102), filled from the run's document route as a quoted literal, or
+/// `key`, the findings key of gold's install (core decision 0090, ruling of
+/// 2026-12-01 on gap B), filled from the run's secrets as `X'<hex>'`, or
+/// `domains`, a domains read's outcome (core decision 0097), filled by the
+/// runner's DNS checks as `VALUES` rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceholderType {
     SnapshotId,
     Bigint,
     Text,
+    Key,
+    Domains,
 }
 
 /// Where a placeholder's value comes from: a column of an earlier

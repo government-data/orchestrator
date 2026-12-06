@@ -62,3 +62,18 @@ async fn no_check_names_an_engine() {
     .await;
     assert!(bad.is_err(), "the name's form is checked");
 }
+
+#[tokio::test]
+async fn the_runs_take_every_interruption() {
+    let db = common::database().await;
+    let def: String = sqlx::query_scalar(
+        "SELECT pg_get_constraintdef(oid) FROM pg_constraint
+          WHERE conname = 'runs_interruption_check'",
+    )
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    for i in orchestration_model::Interruption::ALL {
+        assert!(def.contains(&format!("'{}'", i.as_str())), "{def}");
+    }
+}

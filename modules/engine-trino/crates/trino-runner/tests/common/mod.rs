@@ -3,6 +3,7 @@
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use async_trait::async_trait;
 use base64::Engine as _;
@@ -11,8 +12,8 @@ use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use serde_json::{json, Value};
 use tokio::sync::Notify;
 use trino_runner::{
-    digest_hex, Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, Keys,
-    RunReport, SignedBundle, Trino, TrinoFailure, TrinoUser, BUNDLE_TYP,
+    digest_hex, Answer, Core, CoreError, Credential, Delivery, Document, JobRequest, JobToken,
+    Keys, RunReport, SignedBundle, Trino, TrinoFailure, TrinoUser, BUNDLE_TYP,
 };
 
 /// A values read's rows.
@@ -103,6 +104,14 @@ pub struct FakeCore {
     pub columns: Arc<Mutex<Vec<Option<Vec<String>>>>>,
     /// What it answers each rows post in turn (`Kept` once these run out).
     pub row_answers: Arc<Mutex<Vec<Result<Delivery, CoreError>>>>,
+    /// What it answers the bundle route instead of the bundle.
+    pub bundle_error: Arc<Mutex<Option<CoreError>>>,
+    /// What it answers the job's token route instead of a token.
+    pub token_error: Arc<Mutex<Option<CoreError>>>,
+    /// How long each token it gives lasts (15 minutes by default).
+    pub token_life: Arc<Mutex<Duration>>,
+    /// The user of each token asked, in order.
+    pub token_asks: Arc<Mutex<Vec<TrinoUser>>>,
 }
 
 impl std::fmt::Debug for FakeCore {
@@ -126,6 +135,10 @@ impl FakeCore {
             document: Arc::default(),
             document_asks: Arc::default(),
             row_answers: Arc::default(),
+            bundle_error: Arc::default(),
+            token_error: Arc::default(),
+            token_life: Arc::new(Mutex::new(Duration::from_secs(900))),
+            token_asks: Arc::default(),
         }
     }
 }
@@ -134,6 +147,9 @@ impl FakeCore {
 impl Core for FakeCore {
     async fn bundle(&self, run: &str, job: &JobRequest) -> Result<SignedBundle, CoreError> {
         self.asked.lock().unwrap().push((run.into(), job.clone()));
+        if let Some(e) = self.bundle_error.lock().unwrap().clone() {
+            return Err(e);
+        }
         let mut payload = self.template.clone();
         payload["job_id"] = json!(run);
         let mut signed = sign(&payload, &self.key);
@@ -145,10 +161,18 @@ impl Core for FakeCore {
     async fn keys(&self) -> Result<Keys, CoreError> {
         Ok(keys(&self.key, "k1"))
     }
-    async fn token(&self, _: &str, user: TrinoUser) -> Result<String, CoreError> {
-        Ok(match user {
+    async fn token(&self, _: &str, user: TrinoUser) -> Result<JobToken, CoreError> {
+        if let Some(e) = self.token_error.lock().unwrap().clone() {
+            return Err(e);
+        }
+        self.token_asks.lock().unwrap().push(user);
+        let token = match user {
             TrinoUser::Rules => "job-token".into(),
             other => format!("{}-token", other.as_str()),
+        };
+        Ok(JobToken {
+            token,
+            expires_in: *self.token_life.lock().unwrap(),
         })
     }
     async fn credentials(&self, _: &str) -> Result<Vec<Credential>, CoreError> {
@@ -207,6 +231,8 @@ pub enum Script {
     /// A `DELETE` that removed this many rows.
     Deleted(u64),
     Fail(&'static str),
+    /// A failure with its error type (or a refusal's status).
+    Failed(&'static str, &'static str),
     Wait,
 }
 
@@ -296,12 +322,14 @@ impl Trino for FakeTrino {
                 columns: vec![("rows".into(), "bigint".into())],
                 rows: vec![vec![json!(c)]],
             }),
-            Script::Fail(kind) => Err(TrinoFailure { kind: kind.into() }),
+            Script::Fail(kind) => Err(TrinoFailure::of_kind(kind)),
+            Script::Failed(kind, detail) => Err(TrinoFailure {
+                kind: kind.into(),
+                detail: Some(detail.into()),
+            }),
             Script::Wait => {
                 self.killed.notified().await;
-                Err(TrinoFailure {
-                    kind: "USER_CANCELED".into(),
-                })
+                Err(TrinoFailure::of_kind("USER_CANCELED"))
             }
         }
     }

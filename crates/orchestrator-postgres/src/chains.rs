@@ -213,9 +213,18 @@ async fn setups_of(
     Ok(rows.into_iter().collect())
 }
 
+/// The origin of a chain the core started for a job, as the server names it.
+const CORE_JOB: &str = "core-job:";
+/// That origin with a job id that is a UUID.
+const CORE_JOB_UUID: &str =
+    "^core-job:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+
 /// Queues the step's first run on the chain's flow: its engine, line,
 /// cluster and timeout, the step's kind, and the step's parameters over the
-/// flow's. A step queued already is not queued again.
+/// flow's. A step queued already is not queued again. The last step of a
+/// chain the core started for a job (origin `core-job:<uuid>`) is that
+/// job's run: its first run takes the job's id, the run the core compiles
+/// and keeps the job's rows by (core decision 0090, step 18).
 async fn queue_step(
     tx: &mut PgConnection,
     id: &str,
@@ -230,10 +239,12 @@ async fn queue_step(
         s.parameters.clone()
     };
     sqlx::query(
-        "INSERT INTO runs (flow_id, engine, line, kind, cluster, trigger, triggered_by,
+        "INSERT INTO runs (id, flow_id, engine, line, kind, cluster, trigger, triggered_by,
                            schedule_id, parameters, timeout_secs, chain_id, chain_step,
                            queued_at, not_before)
-         SELECT f.id, f.engine, f.line, $3, f.cluster, c.trigger, c.triggered_by,
+         SELECT CASE WHEN c.origin ~* $6 AND $2 = jsonb_array_length(c.steps) - 1
+                     THEN substr(c.origin, $7)::uuid ELSE gen_random_uuid() END,
+                f.id, f.engine, f.line, $3, f.cluster, c.trigger, c.triggered_by,
                 c.schedule_id, f.parameters || $4, f.timeout_secs, c.id, $2, $5, $5
            FROM chains c JOIN flows f ON f.id = c.flow_id
           WHERE c.id = $1::uuid
@@ -245,6 +256,8 @@ async fn queue_step(
     .bind(&s.kind)
     .bind(over)
     .bind(now)
+    .bind(CORE_JOB_UUID)
+    .bind(i32::try_from(CORE_JOB.len() + 1).map_err(|_| corrupt("origin"))?)
     .execute(&mut *tx)
     .await?;
     Ok(())

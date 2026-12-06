@@ -8,7 +8,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_port::{
-    Claim, ClaimAnswer, Claimed, Descriptor, Finish, Logs, Registered, Renew, RenewAction, Renewed,
+    Claim, ClaimAnswer, Claimed, Descriptor, Finish, LogStream, Logs, Registered, Renew,
+    RenewAction, Renewed,
 };
 use orchestration_model::{FinalState, Interruption};
 use tokio::sync::{Notify, OwnedSemaphorePermit, Semaphore};
@@ -329,6 +330,9 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
     }
 
     async fn finish(&self, run: &Claimed, ctx: &RunContext, outcome: Outcome) -> Ended {
+        if let Some(line) = end_line(&outcome) {
+            ctx.log(LogStream::System, &line);
+        }
         if let Err(e) = self.flush_logs(run, ctx).await {
             tracing::warn!(run = %run.run, error = %e, "last log lines not sent");
         }
@@ -352,6 +356,28 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
 
 async fn engine_run<E: Engine>(engine: Arc<E>, run: Claimed, ctx: RunContext) -> Outcome {
     engine.run(run, ctx).await
+}
+
+/// The run's last log line when it did not succeed: its state, error class
+/// and interruption, so that its log is never empty and says why it ended
+/// (classes only, never data).
+fn end_line(outcome: &Outcome) -> Option<String> {
+    if outcome.state == FinalState::Succeeded {
+        return None;
+    }
+    let class = outcome
+        .error_class
+        .as_ref()
+        .map(|c| format!(", error {c}"))
+        .unwrap_or_default();
+    let why = outcome
+        .interruption
+        .map(|i| format!(", interrupted: {}", i.as_str()))
+        .unwrap_or_default();
+    Some(format!(
+        "run ended: {}{class}{why}",
+        outcome.state.state().as_str()
+    ))
 }
 
 /// What the runner reports when it stopped the engine itself.

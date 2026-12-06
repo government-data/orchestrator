@@ -1,0 +1,487 @@
+/* The pieces of a flow's row, as the previous orchestrator web's «Data
+   workflows»: its engine, its runs' circles, the icons with a bubble on
+   hover (the path, the version, the last and next run), and the row's
+   actions. */
+
+/* A flow's engine: its icon and its name. */
+.flow-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px var(--space-2) 2px 4px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  white-space: nowrap;
+  background: var(--color-muted-soft);
+  color: var(--color-text);
+  vertical-align: middle;
+}
+
+.flow-engine img,
+.flow-engine svg {
+  flex: none;
+}
+
+/* Each state's colour, for its circle and the last run's clock. */
+.run-tone--succeeded {
+  --run-color: var(--color-success);
+}
+
+.run-tone--failed,
+.run-tone--lost {
+  --run-color: var(--color-danger);
+}
+
+.run-tone--timed_out,
+.run-tone--cancelled {
+  --run-color: var(--color-warn);
+}
+
+.run-tone--running {
+  --run-color: var(--color-accent);
+}
+
+.run-tone--queued {
+  --run-color: var(--color-muted);
+}
+
+/* The runs by state in circles: the border
+   and the number in the state's colour; at zero, grey and empty. */
+.circles {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.circle {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  box-sizing: border-box;
+  border-radius: 50%;
+  border: 2px solid var(--run-color);
+  background: var(--color-surface);
+  color: var(--run-color);
+  font-size: 0.68rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  text-decoration: none;
+}
+
+.circle--zero {
+  border-color: var(--color-border);
+  color: transparent;
+}
+
+.circle--link:hover,
+.circle--link:focus-visible {
+  background: color-mix(in srgb, var(--run-color) 15%, var(--color-surface));
+  outline: none;
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--run-color) 35%, transparent);
+}
+
+/* The circles and, below, the clocks. */
+.flow-runs {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.flow-runs__clocks {
+  display: inline-flex;
+  gap: 2px;
+  margin-left: -3px;
+}
+
+/* An icon that says something on hover or focus (Track). */
+.track {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--color-text);
+  cursor: help;
+}
+
+.track:hover,
+.track:focus-visible {
+  background: var(--color-muted-soft);
+  color: var(--color-accent);
+}
+
+.track:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+
+.track--off {
+  color: var(--color-muted);
+  opacity: 0.45;
+}
+
+.track--tone,
+.track--tone:hover,
+.track--tone:focus-visible {
+  color: var(--run-color);
+}
+
+.track--tone:hover,
+.track--tone:focus-visible {
+  background: color-mix(in srgb, var(--run-color) 12%, transparent);
+}
+
+.track--copy {
+  cursor: copy;
+}
+
+.track--small {
+  width: 22px;
+  height: 22px;
+  margin-left: 2px;
+  vertical-align: middle;
+  color: var(--color-muted);
+}
+
+.track__bubble {
+  position: fixed;
+  z-index: 1000;
+  max-width: 280px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+  color: var(--color-text);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  pointer-events: none;
+}
+
+.track__bubble strong {
+  display: block;
+  margin-bottom: 2px;
+}
+
+.track__foot {
+  margin-top: 4px;
+  font-size: 0.72rem;
+  color: var(--color-muted);
+}
+
+/* A path in the bubble: on a single line, as wide as needed. */
+.track__bubble--line {
+  max-width: calc(100vw - 16px);
+  white-space: nowrap;
+}
+
+/* A flow's name on one line, cut at the start if it does not fit (what
+   differs is usually at the end); the inner `dir="ltr"` keeps the order. */
+.flow-name {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.flow-name__link {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 18rem;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  direction: rtl;
+  text-align: left;
+}
+
+.flow-name .track {
+  flex: none;
+}
+
+.row--disabled td {
+  opacity: 0.6;
+}
+
+.row-actions {
+  flex-wrap: nowrap;
+}
+
+.icon-btn--danger {
+  color: var(--color-danger);
+  border-color: var(--color-danger-soft);
+  background: var(--color-danger-soft);
+}
+
+.icon-btn--danger:hover:not(:disabled) {
+  color: var(--color-danger);
+  border-color: var(--color-danger);
+}
+
+/* The bar to pause or resume the flows chosen. */
+.batch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+}
+
+/* ---- A flow's page ---------------------------------------------------- */
+
+.flush {
+  margin: 0;
+}
+
+/* Toggle buttons together (the chart or the schedules). */
+.toggle {
+  display: inline-flex;
+  gap: var(--space-1);
+  margin-right: var(--space-2);
+}
+
+.icon-btn--pressed,
+.icon-btn--pressed:hover:not(:disabled),
+.btn--pressed {
+  color: var(--color-accent);
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.btn--danger:disabled {
+  border-color: var(--color-danger-soft);
+}
+
+/* «Con otras variables…»: a name and a value per row. */
+.run-with {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.run-with p {
+  margin: 0;
+}
+
+.run-with__row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 14rem) 1fr auto;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.run-with input {
+  font: inherit;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.run-with__actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* ---- The runs as bars on a time line ---------------------------------- */
+
+.bars {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.bars__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+
+.bars__summary strong {
+  color: var(--color-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.bars__alert {
+  color: var(--color-danger);
+  font-weight: 600;
+}
+
+.bars__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.9rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.8rem;
+}
+
+.bars__legend li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.bars__swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background: var(--run-color);
+}
+
+.bars__chart {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  gap: 0.5rem;
+  height: 180px;
+}
+
+.bars__axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  margin: -0.45em 0;
+}
+
+.bars__plot {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  border-bottom: 1px solid var(--color-border);
+  background:
+    linear-gradient(var(--color-border), var(--color-border)) 0 0 / 100% 1px no-repeat,
+    linear-gradient(var(--color-border), var(--color-border)) 0 50% / 100% 1px no-repeat;
+}
+
+/* The whole column is the click's area: a short bar is pointed at too. */
+.bars__slot {
+  flex: 1 1 0;
+  max-width: 22px;
+  min-width: 3px;
+  display: flex;
+  align-items: flex-end;
+  padding: 0;
+  border: 0;
+  border-radius: 3px 3px 0 0;
+  background: transparent;
+  cursor: pointer;
+  outline-offset: 2px;
+}
+
+.bars__slot:hover,
+.bars__slot--pointed {
+  background: var(--color-muted-soft);
+}
+
+.bars__slot--chosen {
+  box-shadow: 0 0 0 2px var(--color-accent);
+}
+
+.bars__fill {
+  display: block;
+  width: 100%;
+  min-height: 4px;
+  border-radius: 3px 3px 0 0;
+  background: var(--run-color);
+}
+
+.bars__slot.run-tone--running .bars__fill {
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--run-color) 0 6px,
+    color-mix(in srgb, var(--run-color) 65%, transparent) 6px 12px
+  );
+  background-size: 17px 17px;
+  animation: bars-stripes 1s linear infinite;
+}
+
+.bars__slot.run-tone--queued .bars__fill {
+  opacity: 0.5;
+}
+
+@keyframes bars-stripes {
+  to {
+    background-position: 17px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bars__slot.run-tone--running .bars__fill {
+    animation: none;
+  }
+}
+
+.bars__dates {
+  display: flex;
+  justify-content: space-between;
+  padding-left: 3.5rem;
+  gap: 1rem;
+  font-size: 0.75rem;
+  color: var(--color-muted);
+  white-space: nowrap;
+}
+
+/* The floating card over the bar pointed at. */
+.bars__tip {
+  position: absolute;
+  top: 0;
+  z-index: 5;
+  width: 300px;
+  max-width: 100%;
+  transform: translate(-50%, calc(-100% - 10px));
+  padding: 0.75rem 0.9rem;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 8px 24px rgba(16, 24, 40, 0.18);
+  font-size: 0.85rem;
+  pointer-events: none;
+}
+
+.bars__tip-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+  font-weight: 600;
+}
+
+.bars__tip dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.2rem 0.75rem;
+  margin: 0;
+}
+
+.bars__tip dt {
+  color: var(--color-muted);
+}
+
+.bars__tip dd {
+  margin: 0;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.bars__tip-foot {
+  margin: 0.5rem 0 0;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}

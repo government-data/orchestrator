@@ -6,6 +6,11 @@
 name: orchestrator
 version: 0.2.0
 
+requires:
+  # The core it runs against (sdk decision 0026: every module requires
+  # it; its /v1 API as of 1.4.0).
+  core: ">=1.4.0"
+
 provides:
   capabilities:
     # The engine port an engine module's runner pulls its runs from; its
@@ -55,6 +60,11 @@ menu:
   # icon-LICENSE.txt).
   icon: icon.svg
   requires: orchestrator:ViewFlows
+  # Its top bar carries the shell's avatar (core decision 0094).
+  frame:
+    bar:
+      selector: header.topbar
+      room: 10
 
 # A person calls with an access token of the people's client (EdDSA); what
 # they may do is what the core says they hold now, never a token's claim.
@@ -106,21 +116,21 @@ permissions:
   actions:
     - name: orchestrator:ImportFlows
       description:
-        en: Import the flows already on a cluster
-        es: Importar los flujos que ya están en un clúster
+        en: Import the tasks already on a cluster
+        es: Importar los tasks que ya están en un clúster
     - name: orchestrator:ViewFlows
       description:
-        en: See flows, folders, runs and their logs
-        es: Ver los flujos, las carpetas, las ejecuciones y sus registros
+        en: See tasks, folders, runs and their logs
+        es: Ver los tasks, las carpetas, las ejecuciones y sus registros
     - name: orchestrator:RunWorkflow
       description:
-        en: Run a flow now and cancel a run
-        es: Ejecutar un flujo ahora y cancelar una ejecución
+        en: Run a task now and cancel a run
+        es: Ejecutar un task ahora y cancelar una ejecución
     - name: orchestrator:ManageFlows
       description:
-        en: Edit, pause and resume flows and engines
-        es: Editar, pausar y reanudar flujos y motores
+        en: Edit, pause and resume tasks and engines
+        es: Editar, pausar y reanudar tasks y motores
     - name: orchestrator:ManageSchedules
       description:
-        en: Create, enable, disable and delete a flow's schedules
-        es: Crear, activar, desactivar y eliminar las programaciones de un flujo
+        en: Create, enable, disable and delete a task's schedules
+        es: Crear, activar, desactivar y eliminar las programaciones de un task

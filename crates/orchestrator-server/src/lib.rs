@@ -48,7 +48,7 @@ pub use core_chains::{chains_router, ChainAsked, ChainStarted, CORE_JOB_ORIGIN};
 pub use core_flow::CoreFlowAsked;
 pub use core_schedules::{is_core_id, CoreFire, CoreSchedule, CoreSchedules};
 pub use core_schedules_http::HttpCoreSchedules;
-pub use core_token::{CoreCaller, CORE_CLIENT};
+pub use core_token::{CoreCaller, CORE_CLIENT, QUALITY_CLIENT};
 pub use events::{
     iam_changes_once, watch_iam_changes, CoreEvents, Event, HttpEvents, Published, Received,
     IAM_CHANGED,
@@ -75,7 +75,7 @@ pub use scan::ScanAsked;
 pub use scheduler::{Scheduler, Tick, RUNNERS_FENCE};
 pub use sealer::{NotOpened, Sealer};
 pub use serve::{serve, stop_signal, Every, INTERNAL_ROUTE, WEB_ROUTE};
-pub use settings::{machine_dir, machine_http, Settings};
+pub use settings::{machine_dir, machine_http, quality_url, Settings};
 pub use token::{ed25519_keys, module_of, Expected, InternalCaller, JwksKeys, KeyList, Keys};
 pub use web::{web_files, web_router, Web, WebFiles};
 pub use web_auth::{auth_router, PeopleClient, CALLBACK_PATH};
@@ -86,10 +86,11 @@ pub fn init_logs() {
     logging::init("orchestrator");
 }
 
-/// The metrics file in `QD_METRICS_DIR`, with `registry`; `None` when off.
-#[must_use]
-pub fn metrics_file(
-    registry: prometheus_client::registry::Registry,
-) -> Option<logging::metrics::MetricsFile> {
-    logging::metrics::MetricsFile::from_env("orchestrator", registry)
+/// `registry` served on `QD_METRICS_ADDR` when set (core decision 0102:
+/// `GET /metrics`, mutual TLS with the machine's certificate from
+/// `QD_METRICS_TLS_DIR`, else the machine's directory; `off` plain HTTP for
+/// development only). A failure to listen is logged; the server goes on.
+pub fn serve_metrics(registry: prometheus_client::registry::Registry) {
+    let metrics = std::sync::Arc::new(logging::metrics::Metrics::new("orchestrator", registry));
+    logging::metrics::port::spawn_logged(metrics, settings::machine_dir().into());
 }

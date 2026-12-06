@@ -142,7 +142,9 @@ async fn an_answer_of_another_shape_fails_the_job() {
 #[tokio::test]
 async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing() {
     let p = bundle(json!([write("a", "INSERT a"), write("b", "INSERT b")]));
-    let (runner, fake, trino) = setup(&p, vec![]);
+    let core = FakeCore::new(p, vec![]);
+    let core_asked = std::sync::Arc::clone(&core.asked);
+    let (runner, fake, trino) = setup_with(core);
     trino.on("INSERT a", vec![Script::Count(1)]);
     trino.on(
         "INSERT b",
@@ -154,7 +156,7 @@ async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing(
     assert_eq!(r.error_class.as_deref(), Some("trino_starting"));
     assert_eq!(r.progress_detail.as_deref(), Some("done:1"));
     let resume = Resume {
-        previous_run: first,
+        previous_run: first.clone(),
         engine_ref: r.engine_ref.clone(),
         last_detail: r.progress_detail.clone(),
     };
@@ -162,6 +164,14 @@ async fn a_transient_error_is_an_interruption_and_a_retry_resumes_after_killing(
     let task = runner.claim_once().await.unwrap().unwrap();
     task.await.unwrap();
     assert_eq!(fake.run(&second).unwrap().state, RunState::Succeeded);
+    // The core's job is the first run of the line: the same pinned bundle.
+    let asked: Vec<String> = core_asked
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|a| a.0.clone())
+        .collect();
+    assert_eq!(asked, [first.clone(), first]);
     let seen = trino.seen.lock().unwrap();
     assert_eq!(
         seen.kills,
@@ -240,14 +250,18 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         ),
         ("trino", "-", "484")
     );
-    assert_eq!(d.kinds.len(), 17);
+    assert_eq!(d.kinds.len(), 21);
     for kind in [
         "prepare",
+        "fingerprint",
         "rule_test",
         "backfill",
         "tables",
         "query",
         "entity_key",
+        "install",
+        "domains",
+        "directory",
     ] {
         assert!(d.kinds.iter().any(|k| k.name == kind), "{kind}");
     }
@@ -267,10 +281,13 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
         "tables",
         "map",
         "records",
+        "catalog",
         "test_rule",
         "query",
         "entity_key",
         "derive",
+        "domains",
+        "directory",
     ]
     .iter()
     .map(|k| TrinoUser::of_kind(k).map(TrinoUser::as_str))
@@ -290,10 +307,13 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
             Some("source"),
             Some("source"),
             Some("source"),
+            Some("catalog"),
             Some("sample"),
             Some("console"),
             Some("lookup"),
-            None
+            Some("extract"),
+            Some("domains"),
+            Some("directory")
         ]
     );
 }
@@ -335,9 +355,9 @@ async fn a_tables_listing_asks_the_core_for_its_source() {
 #[tokio::test]
 async fn a_kind_without_a_trino_user_runs_nothing() {
     let mut payload = bundle(json!([write("a", "INSERT a")]));
-    payload["kind"] = json!("derive");
+    payload["kind"] = json!("reindex");
     let (runner, fake, trino) = setup(&payload, vec![]);
-    let run = fake.queue_run("derive", params());
+    let run = fake.queue_run("reindex", params());
     drive(&runner).await;
     let r = fake.run(&run).unwrap();
     assert_eq!(r.error_class.as_deref(), Some("kind_not_on_trino"));

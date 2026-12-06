@@ -8,29 +8,29 @@ use engine_port::LogStream;
 use engine_runner::{Outcome, RunContext};
 use serde_json::Value;
 
-use crate::bundle::{Bundle, Expects, PlaceholderType, RunAs, Statement};
+use crate::bundle::{Bundle, Expects, PlaceholderType, Statement};
 use crate::check::{class, fits, Answer};
 use crate::document::Texts;
-use crate::engine::{transient, TrinoEngine};
+use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
-use crate::ports::{Core, Trino, TrinoUser};
+use crate::ports::{Core, Trino, TrinoFailure};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
+use crate::tokens::Tokens;
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
     pub(crate) async fn statements(
         &self,
-        job: &str,
         bundle: &Bundle,
-        (from, mut known, texts): (usize, Known, Texts),
-        token: &str,
+        (from, mut known, mut texts): (usize, Known, Texts),
+        tokens: &mut Tokens<'_>,
         locks: &mut Locks<'_>,
         trail: &mut Trail,
     ) -> Outcome {
         let ctx = locks.ctx;
         let total = bundle.statements.len();
         let (mut written, mut skipped) = (0u64, 0u64);
-        let mut report_token = None;
+        let mut tally = None;
         // Done by an earlier attempt: their rows are not read again.
         for st in bundle.statements.iter().take(from) {
             trail.push(&st.id, StatementState::Done);
@@ -39,7 +39,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             if let Err(o) = locks.before(i).await {
                 return failed(trail, st, o);
             }
-            match skips(st, &known) {
+            match skips(st, &known).map(|s| s || empty_domains(bundle, st, &texts)) {
                 Ok(false) => {}
                 Ok(true) => {
                     ctx.log(LogStream::System, &format!("statement {} skipped", st.id));
@@ -51,16 +51,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 }
                 Err(o) => return failed(trail, st, o),
             }
-            let token = match st.run_as {
-                RunAs::Job => token.to_string(),
-                RunAs::Report => match &report_token {
-                    Some(t) => Clone::clone(t),
-                    None => match self.core.token(job, TrinoUser::Report).await {
-                        Ok(t) => report_token.insert(t).clone(),
-                        Err(_) => return transient("core_unavailable"),
-                    },
-                },
+            // After the locks: waiting for one uses a token's time.
+            let token = match self.token_for(tokens, st.run_as).await {
+                Ok(t) => t,
+                Err(e) => return core_down(ctx, &e),
             };
+            let job = tokens.job();
             let clock = Instant::now();
             let answer = match self.step(job, st, (&known, &texts), &token, ctx).await {
                 Ok(a) => a,
@@ -77,6 +73,17 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             written += n;
             if let Err(o) = learn(bundle, st, &answer, &mut known) {
                 return failed(trail, st, o);
+            }
+            if matches!(st.expects, Expects::Domains { .. }) {
+                let clock = Instant::now();
+                let budget = self.dns_budget;
+                let (fills, t) =
+                    crate::domains::check(&self.resolver, (bundle, st), &answer, ctx, budget).await;
+                ctx.timed("dns", clock.elapsed());
+                for (name, rows) in fills {
+                    texts.insert(name, rows);
+                }
+                tally = Some(t);
             }
             // Before its progress: a repeated attempt reads it again.
             if let Err(o) = self.values(job, st, &answer, ctx).await {
@@ -96,6 +103,9 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             ("statements_skipped".into(), skipped),
             ("rows_written".into(), written),
         ]);
+        if let Some(t) = tally {
+            t.counts(&mut counts);
+        }
         // The snapshots the job pinned, for the core's manifest.
         for p in bundle
             .placeholders
@@ -128,11 +138,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         let started = |id: &str| ctx.engine_ref(id);
         self.run_one(job, st, &sql, token, &started)
             .await
-            .map_err(|kind| {
-                let c = class(&kind);
+            .map_err(|f| {
+                let c = class(&f.kind);
+                // Trino's error name and type, never its message.
                 ctx.log(
                     LogStream::System,
-                    &format!("statement {} failed: {}", st.id, c.class),
+                    &format!("statement {} failed: {}: {}", st.id, f.named(), c.class),
                 );
                 if c.transient {
                     transient(c.class)
@@ -151,19 +162,15 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         sql: &str,
         token: &str,
         started: &(dyn for<'q> Fn(&'q str) + Send + Sync),
-    ) -> Result<Answer, String> {
+    ) -> Result<Answer, TrinoFailure> {
         if !st.reads_source {
-            return self
-                .trino
-                .run(token, sql, &[], started)
-                .await
-                .map_err(|f| f.kind);
+            return self.trino.run(token, sql, &[], started).await;
         }
         let creds = self
             .core
             .credentials(job)
             .await
-            .map_err(|_| "unavailable".to_string())?;
+            .map_err(|_| TrinoFailure::of_kind("unavailable"))?;
         let current: Vec<(String, String)> = creds
             .iter()
             .map(|c| (c.name.clone(), c.current.clone()))
@@ -171,7 +178,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         match self.trino.run(token, sql, &current, started).await {
             Ok(a) => Ok(a),
             Err(f) if class(&f.kind).transient || creds.iter().all(|c| c.previous.is_none()) => {
-                Err(f.kind)
+                Err(f)
             }
             Err(_) => {
                 let previous: Vec<(String, String)> = creds
@@ -183,10 +190,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                         )
                     })
                     .collect();
-                self.trino
-                    .run(token, sql, &previous, started)
-                    .await
-                    .map_err(|f| f.kind)
+                self.trino.run(token, sql, &previous, started).await
             }
         }
     }
@@ -204,19 +208,29 @@ fn skips(st: &Statement, known: &Known) -> Result<bool, Outcome> {
     }
 }
 
+/// Whether `st` writes a domains read's outcome that holds no domain: it
+/// is skipped, as nothing would be written.
+fn empty_domains(bundle: &Bundle, st: &Statement, texts: &Texts) -> bool {
+    bundle
+        .placeholders
+        .iter()
+        .filter(|p| p.kind == PlaceholderType::Domains)
+        .any(|p| st.sql.contains(&format!("{{{{{}}}}}", p.name)) && texts.get(&p.name) == Some(""))
+}
+
 /// A statement's stage in the runner's metrics, by what it answers: a
 /// fixed name, never its id.
 fn stage(expects: &Expects) -> &'static str {
     match expects {
         Expects::Count { .. } => "write",
-        Expects::Rows { .. } => "read",
+        Expects::Rows { .. } | Expects::Domains { .. } => "read",
         Expects::Values { .. } | Expects::Text { .. } => "values",
         Expects::Done => "layout",
     }
 }
 
 /// The job's end at `st`: a failure for good marks it failed in the
-/// report; one cut by the system is not reported.
+/// report; one cut, to be repeated, is not reported.
 fn failed(trail: &mut Trail, st: &Statement, o: Outcome) -> Outcome {
     if o.interruption.is_none() {
         trail.push(&st.id, StatementState::Failed);
@@ -253,6 +267,7 @@ fn learn(
     for (p, from) in bundle
         .placeholders
         .iter()
+        .filter(|p| p.kind != PlaceholderType::Domains)
         .filter_map(|p| Some((p, p.from.as_ref()?)))
         .filter(|(_, from)| from.statement == st.id)
     {

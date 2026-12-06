@@ -31,7 +31,7 @@ async fn core() -> HttpCore {
             }),
         )
         .route(
-            "/oauth/jwks",
+            "/api/internal/quality/v1/jwks",
             get(|| async {
                 Json(json!({"keys": [{"kty": "EC", "crv": "P-256", "kid": "k1",
                 "x": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
@@ -91,8 +91,13 @@ async fn the_adapter_reads_each_route() {
     let b = c.bundle("run-1", &job).await.unwrap();
     assert_eq!((b.jws.as_str(), b.digest.as_str()), ("h.p.s", "ab"));
     assert!(c.keys().await.unwrap().has("k1"));
-    assert_eq!(c.token(JOB, TrinoUser::Report).await.unwrap(), "t-report");
-    assert_eq!(c.token(JOB, TrinoUser::Maint).await.unwrap(), "t-maint");
+    let report = c.token(JOB, TrinoUser::Report).await.unwrap();
+    assert_eq!(report.token, "t-report");
+    assert_eq!(report.expires_in, std::time::Duration::from_secs(900));
+    assert_eq!(
+        c.token(JOB, TrinoUser::Maint).await.unwrap().token,
+        "t-maint"
+    );
     let creds = c.credentials(JOB).await.unwrap();
     let pairs: Vec<_> = creds
         .iter()

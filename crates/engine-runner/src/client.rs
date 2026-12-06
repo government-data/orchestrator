@@ -122,13 +122,35 @@ impl<O: Orchestrator> RunLocks for LeasedLocks<O> {
     }
 }
 
+/// Where the runner's engine module gets its machine token for the engine
+/// port (its machine client's access token for the orchestrator's
+/// audience). The machine's certificate is the call's credential; the
+/// token, when there is one, names the module that owns the line, which
+/// the orchestrator records at registration (decision 0015).
+#[async_trait]
+pub trait PortToken: Send + Sync + 'static {
+    /// The token, or none: the call then goes with the certificate alone.
+    async fn token(&self) -> Option<String>;
+}
+
 /// The engine port over HTTP. The client carries the machine's identity
-/// (its certificate, its token's header); `base` is the orchestrator's
-/// route on the `internal` entry point.
-#[derive(Debug, Clone)]
+/// (its certificate); `base` is the orchestrator's route on the `internal`
+/// entry point. With [`HttpOrchestrator::with_token`], every call also
+/// carries the module's machine token as a bearer, whenever there is one.
+#[derive(Clone)]
 pub struct HttpOrchestrator {
     client: reqwest::Client,
     base: String,
+    token: Option<Arc<dyn PortToken>>,
+}
+
+impl std::fmt::Debug for HttpOrchestrator {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpOrchestrator")
+            .field("base", &self.base)
+            .field("token", &self.token.is_some())
+            .finish_non_exhaustive()
+    }
 }
 
 impl HttpOrchestrator {
@@ -137,7 +159,15 @@ impl HttpOrchestrator {
         Self {
             client,
             base: base.trim_end_matches('/').to_string(),
+            token: None,
         }
+    }
+
+    /// Sends `token`'s machine token, when it has one, on every call.
+    #[must_use]
+    pub fn with_token(mut self, token: Arc<dyn PortToken>) -> Self {
+        self.token = Some(token);
+        self
     }
 
     async fn send<T: serde::Serialize + Sync>(
@@ -146,10 +176,16 @@ impl HttpOrchestrator {
         path: &str,
         body: &T,
     ) -> Result<reqwest::Response, CallError> {
-        let res = self
+        let mut req = self
             .client
             .request(method, format!("{}{path}", self.base))
-            .json(body)
+            .json(body);
+        if let Some(source) = &self.token {
+            if let Some(token) = source.token().await {
+                req = req.bearer_auth(token);
+            }
+        }
+        let res = req
             .send()
             .await
             .map_err(|e| CallError::Unreachable(e.without_url().to_string()))?;

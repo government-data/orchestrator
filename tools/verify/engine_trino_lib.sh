@@ -56,6 +56,7 @@ et_pki() {
   cat "$D/node.crt" "$D/node.p8" >"$D/node/machine.pem"
   openssl ecparam -name prime256v1 -genkey -noout -out "$D/jwt.key" 2>/dev/null
   openssl rand -base64 32 | tr -d '\n' >"$D/secrets/trino-shared-secret"
+  openssl rand -hex 32 | tr -d '\n' >"$D/secrets/trino-events-secret"
   python3 - "$D/jwt.key" >"$D/core/jwks.json" <<'PY'
 import base64, subprocess, sys, json
 der = subprocess.run(["openssl", "ec", "-in", sys.argv[1], "-pubout", "-outform", "DER"],
@@ -146,6 +147,7 @@ et_coordinator() {
     -v "$D/secrets/trino-shared-secret:/run/secrets/trino-shared-secret:ro" \
     -v "$D/secrets/lake-query-engine-access-key:/run/secrets/lake-query-engine-access-key:ro" \
     -v "$D/secrets/lake-query-engine-secret-key:/run/secrets/lake-query-engine-secret-key:ro" \
+    -v "$D/secrets/trino-events-secret:/run/secrets/trino-events-secret:ro" \
     --tmpfs /home/trino:uid=1000,gid=1000 "$TRINO_IMAGE" >/dev/null || return 1
   for _ in $(seq 1 90); do
     docker logs "$P-coordinator" 2>&1 | grep -q "SERVER STARTED" && return 0

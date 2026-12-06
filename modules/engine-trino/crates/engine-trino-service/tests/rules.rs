@@ -1,5 +1,5 @@
-//! The rules service serves the merged document, and 503 while the core's
-//! grants cannot be read.
+//! The rules service serves the merged document, and 503 while the job
+//! grants cannot be read, once they have been.
 
 use std::sync::{Arc, Mutex};
 
@@ -42,8 +42,13 @@ async fn the_document_comes_from_the_cores_grants_and_503_without_them() {
         "namespace": "quality_gold", "tables": ["*"], "privileges": ["SELECT", "INSERT", "DELETE"],
         "rows": {"column": "dataset", "in": ["loans"]}}]))
     .unwrap();
-    let core = FakeCore(Arc::new(Mutex::new(Some(grants))));
-    let (status, doc) = get(router(core.clone(), vec![])).await;
+    let core = FakeCore(Arc::new(Mutex::new(None)));
+    let app = router(core.clone(), vec![]);
+    let (status, doc) = get(app.clone()).await;
+    assert_eq!(status, StatusCode::OK, "never read: no job's grant");
+    assert!(!doc.to_string().contains("job_rules_loans"));
+    *core.0.lock().unwrap() = Some(grants);
+    let (status, doc) = get(app.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert!(doc["tables"]
         .as_array()
@@ -51,6 +56,6 @@ async fn the_document_comes_from_the_cores_grants_and_503_without_them() {
         .iter()
         .any(|r| r["user"] == "job_rules_loans" && r["filter"] == "dataset IN ('loans')"));
     *core.0.lock().unwrap() = None;
-    let (status, _) = get(router(core, vec![])).await;
+    let (status, _) = get(app).await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
 }

@@ -6,7 +6,6 @@
  * hold the action), 409, 503…
  */
 import { accessToken, forgetSession, signIn } from "./auth";
-import type { FoundArtefact, ImportAnswer, ImportItem, Runner } from "./imports/imports";
 
 const BASE = "/orchestrator/api/v1";
 
@@ -71,10 +70,33 @@ export interface Flow {
   line: string;
   kind: string;
   cluster: string | null;
+  /** Its default parameters (`{"name": value}`). */
+  parameters: Record<string, unknown>;
   timeout_secs: number;
   allow_overlap: boolean;
   paused_at: string | null;
   enabled: boolean;
+  /** What the list shows of it besides the flow (only in the list). */
+  summary?: FlowSummary | null;
+}
+
+/** A flow's runs, schedules and last deploy, for the list. */
+export interface FlowSummary {
+  /** Its runs in each state; a state with none is left out. */
+  counts: Partial<Record<RunState, number>>;
+  last_run: {
+    id: string;
+    state: RunState;
+    queued_at: string;
+    started_at: string | null;
+    finished_at: string | null;
+  } | null;
+  /** The soonest fire of its enabled schedules. */
+  next_run_at: string | null;
+  schedules_active: number;
+  schedules_paused: number;
+  /** What its last deploy left on the cluster. */
+  deployed: { path: string; version: string | null; sha256: string | null; at: string | null } | null;
 }
 
 export const RUN_STATES = [
@@ -125,6 +147,22 @@ export interface RunFilter {
   offset: number;
 }
 
+/** A flow's schedule: a cron (or a trigger) in a zone. */
+export interface Schedule {
+  id: string;
+  flow_id: string;
+  cron: string;
+  timezone: string;
+  trigger: unknown;
+  parameters: Record<string, unknown>;
+  timeout_secs: number | null;
+  enabled: boolean;
+  next_fire_at: string | null;
+  last_fire_at: string | null;
+  /** The core keeps it: only the core changes it. */
+  kept_by_core: boolean;
+}
+
 export interface LogLine {
   seq: number;
   stream: string;
@@ -136,8 +174,21 @@ export const api = {
   folders: () => call<{ folders: Folder[] }>("GET", "/folders").then((a) => a.folders),
   flows: (folder?: string) =>
     call<{ flows: Flow[] }>("GET", `/flows${query({ folder })}`).then((a) => a.flows),
-  runNow: (flow: string) =>
-    call<{ run: string }>("POST", `/flows/${encodeURIComponent(flow)}/runs`).then((a) => a.run),
+  /** Pauses a flow (its schedules do not fire) or resumes it. */
+  pauseFlow: (flow: string, paused: boolean) =>
+    call<unknown>(paused ? "PUT" : "DELETE", `/flows/${encodeURIComponent(flow)}/pause`),
+  flow: (id: string) => call<Flow>("GET", `/flows/${encodeURIComponent(id)}`),
+  /** Queues a run now, with `parameters` over the flow's own. */
+  runNow: (flow: string, parameters?: Record<string, unknown>) =>
+    call<{ run: string }>(
+      "POST",
+      `/flows/${encodeURIComponent(flow)}/runs`,
+      parameters ? { parameters } : undefined,
+    ).then((a) => a.run),
+  schedules: (flow: string) =>
+    call<{ schedules: Schedule[] }>("GET", `/flows/${encodeURIComponent(flow)}/schedules`).then(
+      (a) => a.schedules,
+    ),
   runs: (f: RunFilter) => call<{ total: number; runs: Run[] }>("GET", `/runs${query({ ...f })}`),
   run: (id: string) => call<Run>("GET", `/runs/${encodeURIComponent(id)}`),
   runLog: (id: string, after: number) =>
@@ -149,9 +200,4 @@ export const api = {
       "POST",
       `/runs/${encodeURIComponent(id)}/cancel`,
     ),
-  found: (r: Runner) =>
-    call<{ artefacts: FoundArtefact[] }>("GET", `/found${query({ ...r })}`).then((a) => a.artefacts),
-  importItems: (r: Runner, items: ImportItem[]) =>
-    call<ImportAnswer>("POST", "/imports", { ...r, items }),
-  scan: (r: Runner) => call<null>("POST", "/scans", r),
 };

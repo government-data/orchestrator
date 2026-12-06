@@ -69,7 +69,7 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
     let all: Vec<&Grant> = core.iter().chain(&modules).collect();
     let doc = json!({
         "catalogs": catalogs(&all),
-        "schemas": [{"user": "qd-admin", "owner": true}, {"owner": false}],
+        "schemas": schemas(&jobs),
         "tables": tables,
         "queries": [
             {"user": "qd-admin", "allow": ["execute", "view", "kill"]},
@@ -77,12 +77,58 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         ],
         "system_session_properties": [{"user": "qd-admin", "allow": true}, {"allow": false}],
         "catalog_session_properties": [{"user": "qd-admin", "allow": true}, {"allow": false}],
-        "functions": [{"catalog": "system", "schema": "builtin",
-            "privileges": ["EXECUTE", "GRANT_EXECUTE"]}],
+        "functions": functions(&jobs),
         "procedures": [{"privileges": []}],
         "system_information": [{"user": "qd-admin", "allow": ["read", "write"]}],
     });
     (doc, invalid)
+}
+
+/// The functions a user may run: `system.builtin`'s, everyone; and a source
+/// user's own catalog's `system.query` (quality decision 0108: it names the
+/// databases its login may read), only `job_source_<key>` on `src_<key>`,
+/// the catalog its grant is on, never another's.
+fn functions(jobs: &[&Grant]) -> Vec<Value> {
+    let mut rules = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for g in jobs {
+        let (catalog, _) = g.place();
+        // A source's user runs its own catalog's; a dataset's extract user
+        // the catalog of the source it reads, for its `fingerprint` job
+        // (quality decision 0109).
+        let own = match g.subject.strip_prefix("job_source_") {
+            Some(key) => catalog == format!("src_{key}"),
+            None => g.subject.starts_with("job_extract_") && catalog.starts_with("src_"),
+        };
+        if !own || !seen.insert((g.subject.clone(), catalog.to_string())) {
+            continue;
+        }
+        rules.push(
+            json!({"user": g.subject, "catalog": catalog, "schema": "system",
+            "function": "query", "privileges": ["EXECUTE"]}),
+        );
+    }
+    rules.push(json!({"catalog": "system", "schema": "builtin",
+        "privileges": ["EXECUTE", "GRANT_EXECUTE"]}));
+    rules
+}
+
+/// Who owns which schema: `qd-admin` every one, and a dataset's
+/// maintenance user its own bronze and silver schemas of `lake_maint`, so
+/// its `prepare` creates them (core decision 0090, ruling of 2026-12-01 on
+/// finding (1)); nobody else any.
+fn schemas(jobs: &[&Grant]) -> Vec<Value> {
+    let mut rules = vec![json!({"user": "qd-admin", "owner": true})];
+    let mut owned = std::collections::BTreeSet::new();
+    for g in jobs.iter().filter(|g| g.owns_tables()) {
+        let (catalog, schema) = g.place();
+        if owned.insert((g.subject.clone(), schema.to_string())) {
+            rules.push(json!({"user": g.subject, "catalog": catalog,
+                "schema": schema, "owner": true}));
+        }
+    }
+    rules.push(json!({"owner": false}));
+    rules
 }
 
 /// `a|b` for named tables (a `$` written `[$]`), `.*` for all.

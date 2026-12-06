@@ -10,10 +10,12 @@
 # Dockerfile, by digest as IMAGE_ORCHESTRATOR): the engine port and the
 # core's drain and removal on the module's route of the internal entry
 # point, the people's API, sign-in and web under /orchestrator on the web
-# entry point, the scheduler, the outbox and the metrics file. Traefik reaches it on
+# entry point, the scheduler and the outbox. Traefik reaches it on
 # data-quality-edge as orchestrator-server; PostgreSQL on data-quality-db.
 # It publishes no port: the machine header it reads is written by Traefik
-# only.
+# only. Its metrics are on 9464 (labels qd.metrics.*, core decision 0102):
+# HTTPS with the master's machine certificate, a client certificate of the
+# installation's CA required, for the observability module's Alloy.
 #
 # Required environment (the module's .env): the agent's QD_SECRETS_DIR,
 # QD_DB_* and QD_OIDC_*; QD_MACHINE_DIR (the master's machine certificate:
@@ -40,12 +42,6 @@ networks:
     name: data-quality-db
     external: true
 
-volumes:
-  # The metrics files Alloy reads (decision 0071, point 9), the core's.
-  metrics:
-    name: ${QD_METRICS_VOLUME:-data-quality-metrics}
-    external: true
-
 secrets:
   sealing-key:
     file: ${QD_SECRETS_DIR:?}/sealing-key
@@ -69,6 +65,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     # SIGTERM: the calls in flight end, then it stops.
     stop_grace_period: 1m
+    labels:
+      - "qd.metrics.port=9464"
+      - "qd.metrics.scheme=https"
     networks:
       edge:
         aliases: [orchestrator-server]
@@ -86,8 +85,9 @@ services:
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       CORE_URL: ${QD_CORE_URL:?}
       ORCHESTRATOR_CORE_FLOW: ${ORCHESTRATOR_CORE_FLOW:-}
-      QD_METRICS_DIR: /run/qd-metrics
+      # Its metrics port (above), with the machine's certificate.
+      QD_METRICS_ADDR: 0.0.0.0:9464
+      QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]
     volumes:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
-      - metrics:/run/qd-metrics

@@ -1,9 +1,11 @@
-//! The core's own calls (decision 0011, rulings 100 and 103): the core's
-//! machine certificate (`OU=app`, [`CoreMachine`]) and, with it, an access
-//! token the core signs itself for its internal client [`CORE_CLIENT`],
-//! checked as an engine module's token (EdDSA, the provider's published
-//! keys, its issuer, the orchestrator's audience, its expiry). Either alone
-//! is refused.
+//! The core's own calls (decision 0011, rulings 100 and 103), now the
+//! quality module's (core decision 0107: quality left the core): the
+//! master's machine certificate (`OU=app`, [`CoreMachine`]) and, with it,
+//! an access token of the quality module's machine client
+//! [`QUALITY_CLIENT`] (or the core's own internal client [`CORE_CLIENT`],
+//! for a core that still runs quality), checked as an engine module's token
+//! (EdDSA, the provider's published keys, its issuer, the orchestrator's
+//! audience, its expiry). Either alone is refused.
 
 use std::sync::Arc;
 
@@ -15,6 +17,9 @@ use crate::{Authenticate, Clock, CoreMachine, Expected, Keys, Machine};
 
 /// The client id of the core's own token.
 pub const CORE_CLIENT: &str = "qd-core";
+
+/// The quality module's machine client.
+pub const QUALITY_CLIENT: &str = "quality-machine";
 
 /// The core's caller: its machine certificate and its own token; both or
 /// nothing.
@@ -51,7 +56,7 @@ impl<K: Keys, C: Clock> CoreCaller<K, C> {
         let keys = self.keys.keys().await;
         verified_claims(token, &keys, &self.expected, self.clock.now())
             .and_then(|c| c.get("client_id").cloned())
-            .is_some_and(|client| client == CORE_CLIENT)
+            .is_some_and(|client| client == CORE_CLIENT || client == QUALITY_CLIENT)
     }
 }
 
