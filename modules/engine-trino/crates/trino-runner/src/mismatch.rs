@@ -33,12 +33,24 @@ impl Mismatch {
         if names.len() != self.table.len() {
             return Vec::new();
         }
-        names
+        let differ: Vec<(String, String, String)> = names
             .into_iter()
             .zip(self.query.iter().zip(&self.table))
             .filter(|(_, (q, t))| q != t)
             .map(|(n, (q, t))| (n, q.clone(), t.clone()))
-            .collect()
+            .collect();
+        // `varchar(36)` goes into `varchar`: Trino refused another base type.
+        let base = |t: &str| t.split('(').next().unwrap_or(t).trim().to_owned();
+        let other: Vec<_> = differ
+            .iter()
+            .filter(|(_, q, t)| base(q) != base(t))
+            .cloned()
+            .collect();
+        if other.is_empty() {
+            differ
+        } else {
+            other
+        }
     }
 }
 
@@ -108,19 +120,33 @@ fn insert_columns(sql: &str) -> Option<Vec<String>> {
 mod tests {
     use super::*;
 
-    const MESSAGE: &str = "Insert query has mismatched column types: Table: [varchar(20), integer, decimal(10, 2), date, varchar], Query: [varchar(20), varchar, decimal(10, 2), date, varchar]";
+    const MESSAGE: &str = "Insert query has mismatched column types: Table: [varchar(20), integer, decimal(10, 2), date, varchar], Query: [varchar(20), varchar, decimal(10, 2), date, varchar(36)]";
 
     #[test]
     fn the_column_whose_type_changed_is_named_by_the_insert() {
         let m = Mismatch::parse(MESSAGE).unwrap();
         assert_eq!(m.table.len(), 5);
-        let sql = "INSERT INTO \"lake\".\"b\".\"t\" (\"id\", \"perjuridica\", \"amount\", cut, \"_qd_load\") SELECT 1";
+        let sql = "INSERT INTO \"lake\".\"b\".\"t\" (\"id\", \"perjuridica\", \"amount\", cut, \"_load\") SELECT 1";
         assert_eq!(
             m.columns(sql),
             [(
                 "perjuridica".to_owned(),
                 "varchar".to_owned(),
                 "integer".to_owned()
+            )]
+        );
+    }
+
+    #[test]
+    fn a_column_only_narrower_is_named_when_no_other_is() {
+        let m =
+            Mismatch::parse("Table: [varchar, integer], Query: [varchar(36), integer]").unwrap();
+        assert_eq!(
+            m.columns("INSERT INTO t (a, b) SELECT 1"),
+            [(
+                "a".to_owned(),
+                "varchar(36)".to_owned(),
+                "varchar".to_owned()
             )]
         );
     }
