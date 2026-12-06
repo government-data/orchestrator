@@ -9,7 +9,8 @@ use trino_runner::{Answer, Trino, TrinoFailure};
 pub struct ClientTrino(pub TrinoClient);
 
 /// The error's name and its type (or a refusal's status), never its
-/// message, which may quote a value (core decision 0090, point 7.6).
+/// message, which may quote a value (core decision 0090, point 7.6): of a
+/// `TYPE_MISMATCH`, only the types it lists.
 fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
     let detail = match e {
         trino_client::TrinoError::Failed { error_type, .. } if !error_type.is_empty() => {
@@ -18,9 +19,17 @@ fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
         trino_client::TrinoError::Refused(status) => Some(status.to_string()),
         _ => None,
     };
+    // A load's mismatched types: only the two lists of types are read.
+    let mismatch = match e {
+        trino_client::TrinoError::Failed { name, message, .. } if name == "TYPE_MISMATCH" => {
+            trino_runner::Mismatch::parse(message)
+        }
+        _ => None,
+    };
     TrinoFailure {
         kind: e.kind().to_string(),
         detail,
+        mismatch,
     }
 }
 
