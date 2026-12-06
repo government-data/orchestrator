@@ -289,7 +289,7 @@
   align-items: center;
 }
 
-/* ---- The runs as bars (like Airflow's) -------------------------------- */
+/* ---- The runs as bars on a time line ---------------------------------- */
 
 .bars {
   display: grid;

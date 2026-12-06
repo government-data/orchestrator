@@ -81,10 +81,10 @@ describe("the flows list", () => {
     expect(parseStatus("nope")).toBe("");
   });
 
-  it("names engines by their brand, and others by their short name", () => {
-    expect(engineLabel("engine-trino")).toBe("Trino");
-    expect(engineLabel("trino")).toBe("Trino");
-    expect(engineLabel("engine-spark")).toBe("Spark");
+  it("names an engine by its short name, capitalised", () => {
+    expect(engineLabel("engine-sql")).toBe("Sql");
+    expect(engineLabel("sql")).toBe("Sql");
+    expect(engineLabel("engine-batch")).toBe("Batch");
   });
 
   it("shows the engine's version, or the digest's start", () => {
