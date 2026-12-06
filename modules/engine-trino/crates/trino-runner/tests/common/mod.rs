@@ -326,6 +326,7 @@ impl Trino for FakeTrino {
             Script::Failed(kind, detail) => Err(TrinoFailure {
                 kind: kind.into(),
                 detail: Some(detail.into()),
+                mismatch: None,
             }),
             Script::Wait => {
                 self.killed.notified().await;

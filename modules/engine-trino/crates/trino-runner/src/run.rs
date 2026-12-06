@@ -145,6 +145,15 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     LogStream::System,
                     &format!("statement {} failed: {}: {}", st.id, f.named(), c.class),
                 );
+                for (column, read, table) in f.mismatch.iter().flat_map(|m| m.columns(&sql)) {
+                    ctx.log(
+                        LogStream::System,
+                        &format!(
+                            "statement {}: column {column} is read as {read}, its table has {table}",
+                            st.id
+                        ),
+                    );
+                }
                 if c.transient {
                     transient(c.class)
                 } else {

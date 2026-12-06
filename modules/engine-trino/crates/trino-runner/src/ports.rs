@@ -272,6 +272,8 @@ pub struct TrinoFailure {
     /// What else Trino said of it, never its message: a failed
     /// statement's error type (`USER_ERROR`), or a refusal's HTTP status.
     pub detail: Option<String>,
+    /// A `TYPE_MISMATCH`'s two lists of types (types only, no value).
+    pub mismatch: Option<crate::Mismatch>,
 }
 
 impl TrinoFailure {
@@ -281,6 +283,7 @@ impl TrinoFailure {
         Self {
             kind: kind.into(),
             detail: None,
+            mismatch: None,
         }
     }
 
