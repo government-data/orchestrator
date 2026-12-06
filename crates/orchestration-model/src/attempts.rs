@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 pub enum Interruption {
     /// The operating system ended the engine (out of memory, shutdown).
     System,
-    /// A service the run needs (the core, Trino) did not answer: the engine
+    /// A service the run needs (the core, the SQL engine) did not answer: the engine
     /// stopped the run, to be repeated once it answers.
     Dependency,
     /// The runner was stopped during the run and stopped the engine.

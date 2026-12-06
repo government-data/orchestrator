@@ -11,8 +11,8 @@ import { t } from "../i18n";
 import { engineLabel } from "./flows";
 import "./flows.css";
 
-/** An engine's icon: a database (Trino, the engine today); each engine
- * that comes later may get its own here. */
+/** An engine's icon: a database (the SQL engine, the one today); each
+ * engine that comes later may get its own here. */
 const EngineIcon = () => (
   <svg
     width="16"

@@ -1,4 +1,4 @@
--- A run cut because a service it needs (the core, Trino) did not answer is
+-- A run cut because a service it needs (the core, the SQL engine) did not answer is
 -- `dependency`, no longer `system`, which stays for the operating system
 -- ending the engine (decision 0011). The check only gains a value.
 ALTER TABLE runs DROP CONSTRAINT runs_interruption_check;

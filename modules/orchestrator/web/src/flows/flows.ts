@@ -87,23 +87,18 @@ export function matchesStatus(flow: Flow, status: StatusFilter | ""): boolean {
   }
 }
 
-/** An engine's short name (`engine-trino` → `trino`). */
+/** An engine's short name (`engine-sql` → `sql`). */
 export const engineKey = (engine: string) => engine.replace(/^engine-/, "");
 
-/** The engines' names, as their makers write them (Trino today; the
- * others join as they come). */
-const ENGINE_LABEL: Record<string, string> = {
-  trino: "Trino",
-};
-
-/** What an engine is called in the list: its brand, or its short name. */
+/** What an engine is called in the list: its short name, capitalised.
+ * No engine is named here: each comes from its own module. */
 export const engineLabel = (engine: string) => {
   const key = engineKey(engine);
-  return ENGINE_LABEL[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+  return key.charAt(0).toUpperCase() + key.slice(1);
 };
 
 /** The engines whose tasks carry a version (a deployed file): none
- * today; Trino runs SQL, with nothing deployed to version. */
+ * today; the SQL engine runs statements, with nothing deployed to version. */
 const VERSIONED = new Set<string>();
 
 /** Whether an engine's tasks carry a version (their column and button). */
