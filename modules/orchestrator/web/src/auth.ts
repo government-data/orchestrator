@@ -128,15 +128,30 @@ export function forgetSession(): void {
   writeJson(SESSION_KEY, null);
 }
 
-/** Sends the person to the provider, to come back to `returnTo`. */
-export async function signIn(returnTo: string): Promise<never> {
+let trip: Promise<never> | null = null;
+
+/**
+ * Sends the person to the provider, once however many calls ask at the same
+ * time (a page's calls each find the token gone), to come back to
+ * `returnTo` or, without it, to where the page is when it leaves: a page's
+ * first calls start before the router has moved the address to it.
+ */
+export function signIn(returnTo?: string): Promise<never> {
+  trip ??= startSignIn(returnTo).catch((e: unknown) => {
+    trip = null;
+    throw e;
+  });
+  return trip;
+}
+
+async function startSignIn(returnTo?: string): Promise<never> {
   const res = await fetch("/orchestrator/auth/config");
   if (!res.ok) throw new Error(`sign-in config: HTTP ${res.status}`);
   const config = (await res.json()) as AuthConfig;
   const pending: Pending = {
     state: randomString(16),
     verifier: randomString(32),
-    returnTo: safeReturn(returnTo),
+    returnTo: safeReturn(returnTo ?? `${location.pathname}${location.search}`),
   };
   writeJson(PENDING_KEY, pending);
   const redirectUri = `${location.origin}${CALLBACK_PATH}`;
