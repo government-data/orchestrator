@@ -105,6 +105,12 @@ impl CoreSchedules for HttpCoreSchedules {
         match res.status() {
             reqwest::StatusCode::OK => {}
             reqwest::StatusCode::NOT_FOUND => return Some(CoreFire { steps: Vec::new() }),
+            // Not yet (a cut that runs after another's of the same day):
+            // the fire stays due and is asked again, nothing failed.
+            reqwest::StatusCode::TOO_EARLY => {
+                tracing::debug!("core: {url} says the fire waits");
+                return None;
+            }
             status => {
                 if status == reqwest::StatusCode::UNAUTHORIZED {
                     self.token.forget().await;
