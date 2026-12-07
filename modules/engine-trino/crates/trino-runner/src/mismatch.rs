@@ -116,6 +116,29 @@ fn insert_columns(sql: &str) -> Option<Vec<String>> {
     None
 }
 
+/// The column a `COLUMN_NOT_FOUND` names: Trino says `line 1:8: Column
+/// 'nombre' cannot be resolved`; `None` for any other message. Only the
+/// name between the quotes is kept.
+#[must_use]
+pub fn column_named(message: &str) -> Option<String> {
+    let rest = message.split_once("Column '")?.1;
+    let (name, after) = rest.split_once('\'')?;
+    (after.starts_with(" cannot be resolved") && !name.is_empty() && name.len() <= 128)
+        .then(|| name.to_owned())
+}
+
+/// Whether `sql` names `column` (quoted or not, in any case): a name taken
+/// from Trino's message is logged only when the statement itself has it.
+#[must_use]
+pub(crate) fn names(sql: &str, column: &str) -> bool {
+    let sql = sql.to_lowercase();
+    let c = column.to_lowercase();
+    sql.contains(&format!("\"{c}\""))
+        || sql
+            .split(|ch: char| !(ch.is_alphanumeric() || ch == '_'))
+            .any(|w| w == c)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -149,6 +172,18 @@ mod tests {
                 "varchar".to_owned()
             )]
         );
+    }
+
+    #[test]
+    fn a_column_not_found_is_named_only_as_the_statement_has_it() {
+        let m = "line 1:8: Column 'nombre' cannot be resolved";
+        assert_eq!(column_named(m).as_deref(), Some("nombre"));
+        assert_eq!(column_named("Table 'x' does not exist"), None);
+        let sql = "SELECT \"Id\", \"Nombre\" FROM src";
+        assert!(names(sql, "nombre"));
+        assert!(!names(sql, "secret"));
+        assert!(names("SELECT nombre, id FROM t", "NOMBRE"));
+        assert!(!names("SELECT nombres FROM t", "nombre"));
     }
 
     #[test]

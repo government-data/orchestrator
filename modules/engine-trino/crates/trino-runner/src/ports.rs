@@ -274,6 +274,9 @@ pub struct TrinoFailure {
     pub detail: Option<String>,
     /// A `TYPE_MISMATCH`'s two lists of types (types only, no value).
     pub mismatch: Option<crate::Mismatch>,
+    /// A `COLUMN_NOT_FOUND`'s column, as Trino named it; logged only when
+    /// the statement names it ([`crate::column_named`]).
+    pub missing: Option<String>,
 }
 
 impl TrinoFailure {
@@ -284,6 +287,7 @@ impl TrinoFailure {
             kind: kind.into(),
             detail: None,
             mismatch: None,
+            missing: None,
         }
     }
 

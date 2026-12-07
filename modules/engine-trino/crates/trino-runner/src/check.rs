@@ -109,6 +109,9 @@ pub fn class(kind: &str) -> Class {
         // A column read with another type than its table's: a source's
         // column changed since its bronze was made.
         "TYPE_MISMATCH" => ("type_mismatch", false),
+        // A column the statement reads is not there: a source dropped a
+        // column its listing still had.
+        "COLUMN_NOT_FOUND" => ("column_not_found", false),
         _ => ("statement_failed", false),
     };
     Class { class, transient }
