@@ -8,10 +8,11 @@ use trino_runner::{Answer, Trino, TrinoFailure};
 #[derive(Debug, Clone)]
 pub struct ClientTrino(pub TrinoClient);
 
-/// The error's name and its type (or a refusal's status), never its
-/// message, which may quote a value (core decision 0090, point 7.6): of a
-/// `TYPE_MISMATCH`, only the types it lists; of a `COLUMN_NOT_FOUND`, only
-/// the column it names.
+/// The error's name and its type (or a refusal's status), and a failed
+/// statement's message as Trino gave it (the user's ruling of 2026-12-07,
+/// over core decision 0090, point 7.6: the people who run the ETL need the
+/// cause where they look); of a `TYPE_MISMATCH`, the types it lists, of a
+/// `COLUMN_NOT_FOUND`, the column it names.
 fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
     let detail = match e {
         trino_client::TrinoError::Failed { error_type, .. } if !error_type.is_empty() => {
@@ -34,9 +35,14 @@ fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
         }
         _ => None,
     };
+    let message = match e {
+        trino_client::TrinoError::Failed { message, .. } => trino_runner::one_line(message),
+        _ => None,
+    };
     TrinoFailure {
         kind: e.kind().to_string(),
         detail,
+        message,
         mismatch,
         missing,
     }

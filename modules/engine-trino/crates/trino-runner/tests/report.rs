@@ -145,7 +145,7 @@ async fn a_failed_job_reports_where_it_failed_and_its_class() {
 }
 
 #[tokio::test]
-async fn a_failed_statement_logs_trinos_error_name_and_type_never_its_message() {
+async fn a_failed_statement_logs_and_reports_trinos_error_and_its_message() {
     let core = FakeCore::new(evaluate(), vec![]);
     let (runner, fake, trino) = setup(core.clone());
     script(&trino);
@@ -162,6 +162,30 @@ async fn a_failed_statement_logs_trinos_error_name_and_type_never_its_message() 
         lines.contains(&"statement insert failed: TABLE_NOT_FOUND (USER_ERROR): statement_failed"),
         "{lines:?}"
     );
+    assert!(
+        lines.contains(&"statement insert: Trino says: line 1:8: TABLE_NOT_FOUND as Trino says it"),
+        "on one line: {lines:?}"
+    );
+    let (_, report) = &reports(&core)[0];
+    let failed: Vec<_> = report
+        .statements
+        .iter()
+        .map(|s| (s.id.as_str(), s.message.as_deref()))
+        .collect();
+    assert_eq!(
+        failed.last(),
+        Some(&("insert", Some("line 1:8: TABLE_NOT_FOUND as Trino says it")))
+    );
+    assert!(failed[..failed.len() - 1].iter().all(|(_, m)| m.is_none()));
+}
+
+#[test]
+fn a_long_message_is_cut_and_a_blank_one_is_none() {
+    let long = "x ".repeat(trino_runner::MESSAGE_CHARS);
+    let cut = trino_runner::one_line(&long).unwrap();
+    assert_eq!(cut.chars().count(), trino_runner::MESSAGE_CHARS);
+    assert!(cut.ends_with('…'));
+    assert_eq!(trino_runner::one_line(" \n\t "), None);
 }
 
 #[tokio::test]

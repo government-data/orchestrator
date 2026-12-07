@@ -30,6 +30,7 @@ pub use engine::{parameters, TrinoEngine, KINDS};
 pub use mismatch::{column_named, Mismatch};
 pub use pools::{pools, rules_concurrency, rules_kinds, FAIR_BY, RULES_POOL};
 pub use ports::{
-    Core, CoreError, Credential, Delivery, JobRequest, JobToken, Trino, TrinoFailure, TrinoUser,
+    one_line, Core, CoreError, Credential, Delivery, JobRequest, JobToken, Trino, TrinoFailure,
+    TrinoUser, MESSAGE_CHARS,
 };
 pub use report::{ReportState, RunReport, SnapshotFilled, StatementReport, StatementState};
