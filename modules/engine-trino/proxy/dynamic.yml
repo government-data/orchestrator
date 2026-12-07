@@ -10,6 +10,15 @@ http:
       entryPoints: [lake]
       rule: "PathPrefix(`/`)"
       service: lake
+    # Trino's Iceberg client asks for a view of every table's name before
+    # loading it: a 404 there is its expected answer, not a failure (sdk
+    # decision 0027, point 5). Its own router, without access log.
+    views:
+      entryPoints: [lake]
+      rule: "(Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/iceberg/v1/[^/]+/namespaces/[^/]+/views/[^/]+$`)"
+      service: lake
+      observability:
+        accessLogs: false
   services:
     lake:
       loadBalancer:

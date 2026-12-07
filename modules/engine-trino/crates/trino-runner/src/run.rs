@@ -136,7 +136,11 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             return Err(Outcome::failed("step_value_missing"));
         };
         ctx.log(LogStream::System, &format!("statement {} started", st.id));
-        let started = |id: &str| ctx.engine_ref(id);
+        // The query's id in the run's log too: what Trino's own lines name.
+        let started = |id: &str| {
+            ctx.log(LogStream::System, &format!("statement {} is Trino query {id}", st.id));
+            ctx.engine_ref(id);
+        };
         self.run_one(job, st, &sql, token, &started)
             .await
             .map_err(|f| {
