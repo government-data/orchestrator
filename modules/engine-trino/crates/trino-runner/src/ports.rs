@@ -183,7 +183,9 @@ impl TrinoUser {
     #[must_use]
     pub fn of_kind(kind: &str) -> Option<Self> {
         match kind {
-            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" => Some(Self::Rules),
+            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" | "campaign_progress" => {
+                Some(Self::Rules)
+            }
             // A dataset's tables prepared or maintained, or gold's
             // maintained as `job_maint_gold` (core decision 0090, point
             // 6.5, ruling 125).

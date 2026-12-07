@@ -47,7 +47,14 @@ fn the_rules_pool_holds_the_kinds_run_as_the_rules_user_fair_by_dataset() {
     assert_eq!(rules.fair_by.as_deref(), Some("dataset"));
     assert_eq!(
         rules.kinds,
-        ["evaluate", "backfill", "rule_test", "retract", "slas"]
+        [
+            "evaluate",
+            "backfill",
+            "rule_test",
+            "retract",
+            "slas",
+            "campaign_progress"
+        ]
     );
     assert!(rules.kinds.iter().all(|k| KINDS.contains(&k.as_str())));
     p.validate().unwrap();
