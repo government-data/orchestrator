@@ -165,6 +165,7 @@ async fn what_cannot_be_read_is_no_answer() {
     let fire_at = at("2026-11-25T11:00:00Z");
     for (status, body) in [
         (503, "{}"),
+        (425, r#"{"error": "waits_for_reference"}"#),
         (202, r#"{"steps": []}"#),
         (200, "not json"),
         (200, r#"{"steps": [{"kind": "extract", "extra": 1}]}"#),
