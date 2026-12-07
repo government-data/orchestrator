@@ -13,6 +13,7 @@ use crate::check::{class, fits, Answer};
 use crate::document::Texts;
 use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
+use crate::mismatch::names;
 use crate::ports::{Core, Trino, TrinoFailure};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
@@ -152,6 +153,12 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                             "statement {}: column {column} is read as {read}, its table has {table}",
                             st.id
                         ),
+                    );
+                }
+                if let Some(column) = f.missing.as_deref().filter(|c| names(&sql, c)) {
+                    ctx.log(
+                        LogStream::System,
+                        &format!("statement {}: column {column} is not in the table it reads", st.id),
                     );
                 }
                 if c.transient {
