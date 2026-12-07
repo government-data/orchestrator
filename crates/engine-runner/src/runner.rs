@@ -330,8 +330,14 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
     }
 
     async fn finish(&self, run: &Claimed, ctx: &RunContext, outcome: Outcome) -> Ended {
-        if let Some(line) = end_line(&outcome) {
-            ctx.log(LogStream::System, &line);
+        // Its end on stdout too, as in its log (sdk decision 0027): a run
+        // that did not succeed is a warning naming its class.
+        match end_line(&outcome) {
+            Some(line) => {
+                tracing::warn!(run = %run.run, kind = %run.kind, attempt = run.attempt, "{line}");
+                ctx.log(LogStream::System, &line);
+            }
+            None => tracing::info!(run = %run.run, kind = %run.kind, attempt = run.attempt, "run succeeded"),
         }
         if let Err(e) = self.flush_logs(run, ctx).await {
             tracing::warn!(run = %run.run, error = %e, "last log lines not sent");
@@ -354,8 +360,13 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
     }
 }
 
+/// The engine's run, every line it logs under the run's span: `run`,
+/// `kind` and `attempt` on each (sdk decision 0027, point 2), so a line of
+/// the engine's client (a Trino query id) is found by the run's id.
 async fn engine_run<E: Engine>(engine: Arc<E>, run: Claimed, ctx: RunContext) -> Outcome {
-    engine.run(run, ctx).await
+    use tracing::Instrument as _;
+    let span = tracing::info_span!("run", run = %run.run, kind = %run.kind, attempt = run.attempt);
+    engine.run(run, ctx).instrument(span).await
 }
 
 /// The run's last log line when it did not succeed: its state, error class

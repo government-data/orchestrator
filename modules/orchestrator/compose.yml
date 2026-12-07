@@ -55,8 +55,14 @@ secrets:
   db-ca:
     file: ${QD_DB_CA_FILE:?}
 
+# Logs with Docker's local driver, rotated, read by the observability
+# module's Alloy (sdk decision 0027).
+x-logging: &logging
+  driver: local
+
 services:
   server:
+    logging: *logging
     image: ${IMAGE_ORCHESTRATOR:?set IMAGE_ORCHESTRATOR to the image by digest}
     restart: unless-stopped
     user: "1000:1000"
