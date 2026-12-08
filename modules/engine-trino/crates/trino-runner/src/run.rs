@@ -163,6 +163,16 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 if let Some(m) = &message {
                     ctx.log(LogStream::System, &format!("statement {}: Trino says: {m}", st.id));
                 }
+                // On stdout too, under the run's span (run, kind, attempt):
+                // the platform's logs (Loki, Grafana) keep the cause beside
+                // the Trino query's own lines.
+                tracing::warn!(
+                    statement = %st.id,
+                    error = %f.named(),
+                    class = c.class,
+                    cause = message.as_deref().unwrap_or(""),
+                    "statement failed"
+                );
                 for (column, read, table) in f.mismatch.iter().flat_map(|m| m.columns(&sql)) {
                     ctx.log(
                         LogStream::System,
