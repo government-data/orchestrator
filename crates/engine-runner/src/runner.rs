@@ -337,7 +337,9 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
                 tracing::warn!(run = %run.run, kind = %run.kind, attempt = run.attempt, "{line}");
                 ctx.log(LogStream::System, &line);
             }
-            None => tracing::info!(run = %run.run, kind = %run.kind, attempt = run.attempt, "run succeeded"),
+            None => {
+                tracing::info!(run = %run.run, kind = %run.kind, attempt = run.attempt, "run succeeded")
+            }
         }
         if let Err(e) = self.flush_logs(run, ctx).await {
             tracing::warn!(run = %run.run, error = %e, "last log lines not sent");

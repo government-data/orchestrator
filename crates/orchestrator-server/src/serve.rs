@@ -259,7 +259,11 @@ async fn outbox(store: PgStore, events: Arc<dyn CoreEvents>, every: Duration) {
         match send_outbox(&store, &*events, SystemClock.now()).await {
             // Sent is routine (DEBUG); a refusal is not (sdk decision 0027).
             Ok(done) if done.refused > 0 => {
-                tracing::warn!(sent = done.sent, refused = done.refused, "events refused by the core");
+                tracing::warn!(
+                    sent = done.sent,
+                    refused = done.refused,
+                    "events refused by the core"
+                );
             }
             Ok(done) if done.sent > 0 => {
                 tracing::debug!(sent = done.sent, "events sent");

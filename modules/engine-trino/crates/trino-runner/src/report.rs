@@ -47,6 +47,9 @@ pub struct StatementReport {
     /// The rows of a `Rows` read this attempt ran; never for a write.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rows: Option<Vec<Vec<Value>>>,
+    /// The failed statement's message from Trino, on one line.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
 }
 
 /// A placeholder as the job filled it: a snapshot id or a bigint.
@@ -72,14 +75,20 @@ pub struct RunReport {
 pub(crate) struct Trail {
     pub(crate) statements: Vec<StatementReport>,
     pub(crate) snapshots: Vec<SnapshotFilled>,
+    /// Trino's message of the statement that failed, for its line.
+    pub(crate) message: Option<String>,
 }
 
 impl Trail {
     pub(crate) fn push(&mut self, id: &str, state: StatementState) {
+        let message = (state == StatementState::Failed)
+            .then(|| self.message.take())
+            .flatten();
         self.statements.push(StatementReport {
             id: id.to_string(),
             state,
             rows: None,
+            message,
         });
     }
 
@@ -89,6 +98,7 @@ impl Trail {
             id: id.to_string(),
             state: StatementState::Done,
             rows: matches!(expects, Expects::Rows { .. }).then(|| rows.to_vec()),
+            message: None,
         });
     }
 
