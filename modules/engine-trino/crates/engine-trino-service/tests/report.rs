@@ -92,11 +92,13 @@ fn report() -> RunReport {
                 id: "insert".into(),
                 state: StatementState::Done,
                 rows: None,
+                message: None,
             },
             StatementReport {
                 id: "index_run_summary".into(),
                 state: StatementState::Done,
                 rows: Some(vec![vec![json!(7), json!(12)]]),
+                message: None,
             },
         ],
         snapshots: vec![SnapshotFilled {

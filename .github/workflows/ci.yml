@@ -68,9 +68,12 @@ jobs:
           if [ -n "$over" ]; then echo "$over"; exit 1; fi
       # The core never names an engine (decision 0011): no engine's name in
       # its crates; an engine's own code lives in its module's folder.
+      # Migration 0014 is exempt: installations applied its text, which names
+      # one, and an applied migration is never edited (sqlx's checksum).
       - name: No engine name in the core
         run: |
           if grep -rniE 'knime|airflow|trino|python' crates --include='*.rs' --include='*.toml' --include='*.sql' \
+              --exclude='0014_dependency_interruption.sql' \
             || grep -rniE 'knime|airflow|trino|python' modules/orchestrator/web --exclude-dir=node_modules --exclude-dir=dist; then
             echo "an engine is named outside its module"; exit 1
           fi

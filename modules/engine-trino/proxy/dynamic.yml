@@ -1,14 +1,24 @@
 # The coordinator's way to the lake's gate (core decision 0090, point
 # 6.2.1): Trino talks plain HTTP to 127.0.0.1:9000 in its own network
 # namespace; this proxy presents the machine's certificate to the gate.
-# Traefik watches the file, so the agent's touch after a renewal is taken
-# without restarting Trino. Values come from the environment.
+# proxy/entrypoint.sh copies it again after a renewal and Traefik takes
+# the new certificate without restarting Trino. Values come from the
+# environment.
 http:
   routers:
     lake:
       entryPoints: [lake]
       rule: "PathPrefix(`/`)"
       service: lake
+    # Trino's Iceberg client asks for a view of every table's name before
+    # loading it: a 404 there is its expected answer, not a failure (sdk
+    # decision 0027, point 5). Its own router, without access log.
+    views:
+      entryPoints: [lake]
+      rule: "(Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/iceberg/v1/[^/]+/namespaces/[^/]+/views/[^/]+$`)"
+      service: lake
+      observability:
+        accessLogs: false
   services:
     lake:
       loadBalancer:

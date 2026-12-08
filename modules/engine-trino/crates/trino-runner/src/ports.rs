@@ -183,7 +183,9 @@ impl TrinoUser {
     #[must_use]
     pub fn of_kind(kind: &str) -> Option<Self> {
         match kind {
-            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" => Some(Self::Rules),
+            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" | "campaign_progress" => {
+                Some(Self::Rules)
+            }
             // A dataset's tables prepared or maintained, or gold's
             // maintained as `job_maint_gold` (core decision 0090, point
             // 6.5, ruling 125).
@@ -265,13 +267,43 @@ pub trait Core: Send + Sync + 'static {
 }
 
 /// Why Trino gave no answer: its error's kind (`trino_client::TrinoError::
-/// kind`), never its message.
+/// kind`) and, of a failed statement, Trino's own message (the user's
+/// ruling of 2026-12-07: the people who run the ETL do not all read the
+/// platform's logs; they read it in the run's log and the cut's failure).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrinoFailure {
     pub kind: String,
-    /// What else Trino said of it, never its message: a failed
-    /// statement's error type (`USER_ERROR`), or a refusal's HTTP status.
+    /// A failed statement's error type (`USER_ERROR`), or a refusal's
+    /// HTTP status.
     pub detail: Option<String>,
+    /// Trino's message of a failed statement, on one line, at most
+    /// [`MESSAGE_CHARS`] characters ([`one_line`]).
+    pub message: Option<String>,
+    /// A `TYPE_MISMATCH`'s two lists of types (types only, no value).
+    pub mismatch: Option<crate::Mismatch>,
+    /// A `COLUMN_NOT_FOUND`'s column, as Trino named it; logged only when
+    /// the statement names it ([`crate::column_named`]).
+    pub missing: Option<String>,
+}
+
+/// The longest message of Trino's kept.
+pub const MESSAGE_CHARS: usize = 1000;
+
+/// `message` on one line (blank runs to one space), cut at
+/// [`MESSAGE_CHARS`] characters with `…`; `None` when blank.
+#[must_use]
+pub fn one_line(message: &str) -> Option<String> {
+    let joined = message.split_whitespace().collect::<Vec<_>>().join(" ");
+    if joined.is_empty() {
+        return None;
+    }
+    Some(if joined.chars().count() > MESSAGE_CHARS {
+        let mut cut: String = joined.chars().take(MESSAGE_CHARS - 1).collect();
+        cut.push('…');
+        cut
+    } else {
+        joined
+    })
 }
 
 impl TrinoFailure {
@@ -281,6 +313,9 @@ impl TrinoFailure {
         Self {
             kind: kind.into(),
             detail: None,
+            message: None,
+            mismatch: None,
+            missing: None,
         }
     }
 

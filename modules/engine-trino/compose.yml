@@ -91,8 +91,16 @@ secrets:
   oidc-machine-secret:
     file: ${QD_SECRETS_DIR:?}/oidc-machine-secret
 
+# Every service logs with Docker's local driver, kept to 2 files of
+# 10 MB: only a buffer until the observability module's Alloy ships the
+# lines to Loki (sdk decision 0027).
+x-logging: &logging
+  driver: local
+  options: { max-size: "10m", max-file: "2" }
+
 services:
   coordinator:
+    logging: *logging
     image: ${IMAGE_TRINO:?set IMAGE_TRINO to the image by digest}
     restart: unless-stopped
     user: "1000:1000"
@@ -135,30 +143,46 @@ services:
       retries: 12
 
   lake-proxy:
+    logging: *logging
     image: ${IMAGE_PROXY:?set IMAGE_PROXY to the image by digest}
     restart: unless-stopped
     user: "1000:1000"
     network_mode: "service:coordinator"
+    init: true
+    # proxy/entrypoint.sh: Traefik on a copy of proxy/dynamic.yml, copied
+    # again when the machine's certificate is renewed.
+    entrypoint: ["/etc/qd/proxy/entrypoint.sh"]
     command:
       - --entryPoints.lake.address=127.0.0.1:9000
-      - --providers.file.filename=/etc/qd/proxy/dynamic.yml
-      - --providers.file.watch=true
       - --ping=true
       - --ping.entryPoint=lake
       - --log.format=json
+      # The lake's refusals and failures, not its answers (sdk decision
+      # 0027, point 5).
+      - --accesslog=true
+      - --accesslog.format=json
+      - --accesslog.filters.statuscodes=400-599
+      - --accesslog.filters.retryattempts=true
     environment:
       QD_LAKE_GATE: ${QD_LAKE_GATE:?}
       QD_LAKE_NAME: ${QD_LAKE_NAME:?}
     volumes:
       - ./proxy:/etc/qd/proxy:ro
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
+    tmpfs:
+      - /run/qd-proxy:uid=1000,gid=1000,mode=0700
     healthcheck:
-      test: ["CMD", "traefik", "healthcheck", "--ping", "--ping.entryPoint=lake", "--entryPoints.lake.address=127.0.0.1:9000"]
+      # Traefik answers, and the routes were copied again for the
+      # certificate in use by a live watcher (proxy/entrypoint.sh health,
+      # its copy in the tmpfs: ./proxy may be gone under a running
+      # container).
+      test: ["CMD-SHELL", "sh /run/qd-proxy/entrypoint.sh health && traefik healthcheck --ping --ping.entryPoint=lake --entryPoints.lake.address=127.0.0.1:9000"]
       interval: 10s
       timeout: 5s
       retries: 6
 
   rules:
+    logging: *logging
     image: ${IMAGE_ENGINE_TRINO:?set IMAGE_ENGINE_TRINO to the image by digest}
     restart: unless-stopped
     user: "1000:1000"
@@ -185,6 +209,7 @@ services:
       - ${QD_MACHINE_DIR:?}:/run/qd-node:ro
 
   runner:
+    logging: *logging
     image: ${IMAGE_ENGINE_TRINO:?set IMAGE_ENGINE_TRINO to the image by digest}
     restart: unless-stopped
     user: "1000:1000"

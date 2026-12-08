@@ -8,8 +8,11 @@ use trino_runner::{Answer, Trino, TrinoFailure};
 #[derive(Debug, Clone)]
 pub struct ClientTrino(pub TrinoClient);
 
-/// The error's name and its type (or a refusal's status), never its
-/// message, which may quote a value (core decision 0090, point 7.6).
+/// The error's name and its type (or a refusal's status), and a failed
+/// statement's message as Trino gave it (the user's ruling of 2026-12-07,
+/// over core decision 0090, point 7.6: the people who run the ETL need the
+/// cause where they look); of a `TYPE_MISMATCH`, the types it lists, of a
+/// `COLUMN_NOT_FOUND`, the column it names.
 fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
     let detail = match e {
         trino_client::TrinoError::Failed { error_type, .. } if !error_type.is_empty() => {
@@ -18,9 +21,30 @@ fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
         trino_client::TrinoError::Refused(status) => Some(status.to_string()),
         _ => None,
     };
+    // A load's mismatched types: only the two lists of types are read.
+    let mismatch = match e {
+        trino_client::TrinoError::Failed { name, message, .. } if name == "TYPE_MISMATCH" => {
+            trino_runner::Mismatch::parse(message)
+        }
+        _ => None,
+    };
+    // A column the statement reads and Trino does not find: its name only.
+    let missing = match e {
+        trino_client::TrinoError::Failed { name, message, .. } if name == "COLUMN_NOT_FOUND" => {
+            trino_runner::column_named(message)
+        }
+        _ => None,
+    };
+    let message = match e {
+        trino_client::TrinoError::Failed { message, .. } => trino_runner::one_line(message),
+        _ => None,
+    };
     TrinoFailure {
         kind: e.kind().to_string(),
         detail,
+        message,
+        mismatch,
+        missing,
     }
 }
 

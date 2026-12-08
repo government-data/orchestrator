@@ -250,7 +250,7 @@ fn the_descriptor_is_trino_with_one_line_and_the_jobs_kinds() {
         ),
         ("trino", "-", "484")
     );
-    assert_eq!(d.kinds.len(), 21);
+    assert_eq!(d.kinds.len(), 22);
     for kind in [
         "prepare",
         "fingerprint",
@@ -275,6 +275,7 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
         "rule_test",
         "retract",
         "slas",
+        "campaign_progress",
         "prepare",
         "maintain",
         "extract",
@@ -296,6 +297,7 @@ fn each_kind_compiled_for_trino_has_its_job_user() {
     assert_eq!(
         users,
         [
+            rules,
             rules,
             rules,
             rules,

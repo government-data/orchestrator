@@ -18,10 +18,6 @@ export class ApiError extends Error {
   }
 }
 
-function here(): string {
-  return `${location.pathname}${location.search}`;
-}
-
 /** A query string of the values set (empty and undefined left out). */
 export function query(values: Record<string, string | number | undefined | null>): string {
   const q = new URLSearchParams();
@@ -34,7 +30,7 @@ export function query(values: Record<string, string | number | undefined | null>
 
 export async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const token = accessToken();
-  if (!token) return signIn(here());
+  if (!token) return signIn();
   const res = await fetch(`${BASE}${path}`, {
     method,
     headers: {
@@ -45,7 +41,7 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
   });
   if (res.status === 401) {
     forgetSession();
-    return signIn(here());
+    return signIn();
   }
   const text = await res.text();
   const json = text ? (JSON.parse(text) as unknown) : null;

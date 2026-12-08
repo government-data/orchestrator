@@ -239,7 +239,10 @@ fn app<C: Clock + Clone>(
         .merge(internal.clone())
         .nest(INTERNAL_ROUTE, internal)
         .merge(web_router(people, web));
-    counted(app, metrics)
+    // Outermost: every request in its id's span (crate::request_id).
+    counted(app, metrics).layer(axum::middleware::from_fn(
+        crate::request_id::request_context,
+    ))
 }
 
 async fn ticks<C: Clock + Clone>(scheduler: Scheduler<C>, every: Duration) {
@@ -257,8 +260,16 @@ async fn outbox(store: PgStore, events: Arc<dyn CoreEvents>, every: Duration) {
     loop {
         interval.tick().await;
         match send_outbox(&store, &*events, SystemClock.now()).await {
-            Ok(done) if done.sent + done.refused > 0 => {
-                tracing::info!(sent = done.sent, refused = done.refused, "events sent");
+            // Sent is routine (DEBUG); a refusal is not (sdk decision 0027).
+            Ok(done) if done.refused > 0 => {
+                tracing::warn!(
+                    sent = done.sent,
+                    refused = done.refused,
+                    "events refused by the core"
+                );
+            }
+            Ok(done) if done.sent > 0 => {
+                tracing::debug!(sent = done.sent, "events sent");
             }
             Ok(_) => {}
             Err(e) => tracing::error!(error = %e, "the outbox was not read; again later"),

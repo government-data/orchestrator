@@ -13,6 +13,7 @@ use crate::check::{class, fits, Answer};
 use crate::document::Texts;
 use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
+use crate::mismatch::names;
 use crate::ports::{Core, Trino, TrinoFailure};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
@@ -60,7 +61,10 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             let clock = Instant::now();
             let answer = match self.step(job, st, (&known, &texts), &token, ctx).await {
                 Ok(a) => a,
-                Err(o) => return failed(trail, st, o),
+                Err((o, message)) => {
+                    trail.message = message;
+                    return failed(trail, st, o);
+                }
             };
             ctx.timed(stage(&st.expects), clock.elapsed());
             let Some(n) = fits(&answer, &st.expects) else {
@@ -122,7 +126,9 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         }
     }
 
-    /// One statement filled and run, its failure classed.
+    /// One statement filled and run, its failure classed, with Trino's
+    /// message when it gave one.
+    #[allow(clippy::result_large_err)] // once per failed job, moved straight on
     async fn step(
         &self,
         job: &str,
@@ -130,31 +136,70 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         (known, texts): (&Known, &Texts),
         token: &str,
         ctx: &RunContext,
-    ) -> Result<Answer, Outcome> {
+    ) -> Result<Answer, (Outcome, Option<String>)> {
         let Some(sql) = fill(&st.sql, known, texts) else {
-            return Err(Outcome::failed("step_value_missing"));
+            return Err((Outcome::failed("step_value_missing"), None));
         };
         ctx.log(LogStream::System, &format!("statement {} started", st.id));
-        let started = |id: &str| ctx.engine_ref(id);
+        // The query's id in the run's log too: what Trino's own lines name.
+        let started = |id: &str| {
+            ctx.log(
+                LogStream::System,
+                &format!("statement {} is Trino query {id}", st.id),
+            );
+            ctx.engine_ref(id);
+        };
         self.run_one(job, st, &sql, token, &started)
             .await
             .map_err(|f| {
                 let c = class(&f.kind);
-                // Trino's error name and type, never its message.
                 ctx.log(
                     LogStream::System,
                     &format!("statement {} failed: {}: {}", st.id, f.named(), c.class),
                 );
-                if c.transient {
+                // Trino's own words, for whoever runs the ETL (the user's
+                // ruling of 2026-12-07).
+                let message = f.message.as_deref().and_then(crate::ports::one_line);
+                if let Some(m) = &message {
+                    ctx.log(LogStream::System, &format!("statement {}: Trino says: {m}", st.id));
+                }
+                // On stdout too, under the run's span (run, kind, attempt):
+                // the platform's logs (Loki, Grafana) keep the cause beside
+                // the Trino query's own lines.
+                tracing::warn!(
+                    statement = %st.id,
+                    error = %f.named(),
+                    class = c.class,
+                    cause = message.as_deref().unwrap_or(""),
+                    "statement failed"
+                );
+                for (column, read, table) in f.mismatch.iter().flat_map(|m| m.columns(&sql)) {
+                    ctx.log(
+                        LogStream::System,
+                        &format!(
+                            "statement {}: column {column} is read as {read}, its table has {table}",
+                            st.id
+                        ),
+                    );
+                }
+                if let Some(column) = f.missing.as_deref().filter(|c| names(&sql, c)) {
+                    ctx.log(
+                        LogStream::System,
+                        &format!("statement {}: column {column} is not in the table it reads", st.id),
+                    );
+                }
+                let o = if c.transient {
                     transient(c.class)
                 } else {
                     Outcome::failed(c.class)
-                }
+                };
+                (o, message)
             })
     }
 
     /// One statement; a source's statement is tried once more with the
     /// previous secrets if it failed for good with the current ones.
+    #[allow(clippy::result_large_err)] // a failure is rare and moved straight on
     async fn run_one(
         &self,
         job: &str,

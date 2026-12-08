@@ -36,7 +36,8 @@ pub trait CoreSchedules: Send + Sync + 'static {
     async fn schedules(&self) -> Option<Vec<CoreSchedule>>;
 
     /// The chain for the fire at `fire_at` of the core's schedule `id`;
-    /// `None` when the core did not answer (the fire is asked again). The
+    /// `None` when the core did not answer, or said the fire waits (425):
+    /// the fire is asked again. The
     /// same fire asked twice gets the same answer.
     async fn fire(&self, id: &str, fire_at: DateTime<Utc>) -> Option<CoreFire>;
 }

@@ -118,7 +118,10 @@ pub(crate) async fn get_json(
     token: &CoreToken,
     url: &str,
 ) -> Option<Value> {
-    let res = http.get(url).bearer_auth(token.get().await?).send().await;
+    let res = crate::request_id::forward(http.get(url))
+        .bearer_auth(token.get().await?)
+        .send()
+        .await;
     let res = match res {
         Ok(res) => res,
         Err(e) => {
@@ -244,9 +247,7 @@ impl EffectiveActions for HttpEffectiveActions {
         struct Effective {
             actions: Vec<String>,
         }
-        let res = self
-            .http
-            .get(&self.url)
+        let res = crate::request_id::forward(self.http.get(&self.url))
             .query(&[("subject", person.id.as_str())])
             .bearer_auth(self.token.get().await?)
             .send()
