@@ -16,24 +16,25 @@ use axum::response::Response;
 use tracing::Instrument;
 
 /// The header, read and answered.
-pub const REQUEST_ID_HEADER: &str = "x-request-id";
+pub(crate) const REQUEST_ID_HEADER: &str = "x-request-id";
 
 tokio::task_local! {
     static REQUEST_ID: String;
 }
 
 /// The id of the request being served, if any.
-pub fn current() -> Option<String> {
+pub(crate) fn current() -> Option<String> {
     REQUEST_ID.try_with(Clone::clone).ok()
 }
 
-/// `fut` run as part of request `id`.
-pub async fn in_request<F: std::future::Future>(id: String, fut: F) -> F::Output {
+/// `fut` run as part of request `id` (the tests' way to serve one).
+#[cfg(test)]
+pub(crate) async fn in_request<F: std::future::Future>(id: String, fut: F) -> F::Output {
     REQUEST_ID.scope(id, fut).await
 }
 
 /// `request` naming the request being served, when there is one.
-pub fn forward(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+pub(crate) fn forward(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
     match current() {
         Some(id) => request.header(REQUEST_ID_HEADER, id),
         None => request,
@@ -41,7 +42,7 @@ pub fn forward(request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
 }
 
 /// A new id: the time in nanoseconds mixed with a counter, as the core's.
-pub fn new_id() -> String {
+pub(crate) fn new_id() -> String {
     static COUNTER: AtomicU64 = AtomicU64::new(0);
     let n = COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
@@ -52,7 +53,7 @@ pub fn new_id() -> String {
 }
 
 /// An inbound id, if it is one: 1 to 128 letters, digits or `-_.:`.
-pub fn inbound_id(value: &str) -> Option<&str> {
+pub(crate) fn inbound_id(value: &str) -> Option<&str> {
     let value = value.trim();
     let ok = (1..=128).contains(&value.len())
         && value
@@ -64,7 +65,7 @@ pub fn inbound_id(value: &str) -> Option<&str> {
 /// Outermost middleware: the request's id, its span, its one line (DEBUG
 /// when answered, WARN for the client's error, ERROR for the server's: sdk
 /// decision 0027, point 4) and the answer's header.
-pub async fn request_context(request: Request, next: Next) -> Response {
+pub(crate) async fn request_context(request: Request, next: Next) -> Response {
     let id = request
         .headers()
         .get(REQUEST_ID_HEADER)
