@@ -239,7 +239,10 @@ fn app<C: Clock + Clone>(
         .merge(internal.clone())
         .nest(INTERNAL_ROUTE, internal)
         .merge(web_router(people, web));
-    counted(app, metrics)
+    // Outermost: every request in its id's span (crate::request_id).
+    counted(app, metrics).layer(axum::middleware::from_fn(
+        crate::request_id::request_context,
+    ))
 }
 
 async fn ticks<C: Clock + Clone>(scheduler: Scheduler<C>, every: Duration) {
