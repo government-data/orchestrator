@@ -140,6 +140,35 @@ sync_jwks() {
 sync_jwks
 (while sleep "${TRINO_JWKS_REFRESH_SECONDS:-300}"; do sync_jwks; done) &
 
+# The memory limits just written, for the observability module's Alloy:
+# Trino exports none of them (no bean of 484 carries
+# query.max-memory-per-node, query.max-memory or the headroom), so one JSON
+# line with `qd_trino_limits` names them in bytes, at start and every
+# TRINO_LIMITS_EVERY seconds (600). Alloy turns it into gauges
+# (trino_limits_*) and drops the line before Loki; repeated so a restarted
+# Alloy has them again within that time. A value it cannot read is left out.
+limit_bytes() { # a Trino or JVM size (5GB, 3500MB, 10G) in bytes
+  [[ ${1:-} =~ ^0*([0-9]+)(B|kB|K|MB|M|GB|G|TB|T)$ ]] || return 0
+  local n=${BASH_REMATCH[1]}
+  case ${BASH_REMATCH[2]} in
+    B) echo "$n" ;;
+    kB | K) echo $((n * 1024)) ;;
+    MB | M) echo $((n * 1048576)) ;;
+    GB | G) echo $((n * 1073741824)) ;;
+    *) echo $((n * 1099511627776)) ;;
+  esac
+}
+limits_line() {
+  local pair var value line='{"level":"info","message":"memory limits","qd_trino_limits":true'
+  for pair in headroom:TRINO_HEADROOM node_cap:TRINO_NODE_CAP query_cap:TRINO_QUERY_CAP; do
+    var=${pair#*:}
+    value=$(limit_bytes "${!var:-}")
+    [ -z "$value" ] || line+=",\"${pair%%:*}_bytes\":$value"
+  done
+  echo "$line}"
+}
+(limits_line; while sleep "${TRINO_LIMITS_EVERY:-600}"; do limits_line; done) &
+
 # The launcher's pid file of an earlier start (the data directory is a
 # volume): it names PID 1, which is this script when Trino runs as its
 # child, and the launcher would refuse "already running as 1".
