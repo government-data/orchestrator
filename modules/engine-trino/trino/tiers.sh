@@ -50,6 +50,7 @@ tier() {
   BI_CPU_SOFT=${BI_CPU_SOFT:-1h}
   BI_CPU_HARD=${BI_CPU_HARD:-2h}
   BI_SCAN=${BI_SCAN:-500GB}
+  BI_QUEUED=${BI_QUEUED:-$(bi_queued 0)}
   # `extract` (job_extract_*), `source` (job_source_*), `sample`
   # (job_sample_*), `console` (job_console_r<run>) and `lookup`
   # (job_lookup_r<run>), apart from `rules`: their own queue and limits;
@@ -96,6 +97,7 @@ cluster() {
   BI_CPU_SOFT=${BI_CPU_SOFT:-1h}
   BI_CPU_HARD=${BI_CPU_HARD:-2h}
   BI_SCAN=${BI_SCAN:-500GB}
+  BI_QUEUED=${BI_QUEUED:-$(bi_queued "$min8")}
   JOBS_CONCURRENCY=${JOBS_CONCURRENCY:-$((w + 1 > 4 ? 4 : w + 1))}
   EXTRACT_MEMORY=${EXTRACT_MEMORY:-$((2 * min4))GB}
   READ_MEMORY=${READ_MEMORY:-512MB}
@@ -104,6 +106,15 @@ cluster() {
   TRINO_RETRY_POLICY=${TRINO_RETRY_POLICY:-QUERY}
   export TRINO_INCLUDE_COORDINATOR
 }
+
+# The BI queries all of BI may keep waiting (`bi`'s maxQueued) beside
+# `$1` workers (0: one node): past it Trino refuses a chart
+# (QUERY_QUEUE_FULL, a 400 in Superset), while one waiting only takes
+# longer. Superset sends at most its gunicorn processes times 8 threads at
+# once (superset's image/gunicorn_conf.py: 2 to 8 processes, 64 queries),
+# and a sign-in's dataset check one EXPLAIN per dataset, so twice the most
+# that sends at once (128), plus 64 per worker as each runs more of them.
+bi_queued() { echo $((256 + 64 * $1)); }
 
 # A size (`26G`, `3GB`, `512MB`, `512M`) in MB.
 mb() {
@@ -157,7 +168,7 @@ render() {
   local text name
   text=$(<"$1")
   for name in TRINO_HEAP RULES_CONCURRENCY BI_CONCURRENCY BI_MEMORY BI_SHARE \
-    BI_CPU_SOFT BI_CPU_HARD BI_SCAN JOBS_CONCURRENCY EXTRACT_MEMORY READ_MEMORY; do
+    BI_CPU_SOFT BI_CPU_HARD BI_SCAN BI_QUEUED JOBS_CONCURRENCY EXTRACT_MEMORY READ_MEMORY; do
     text=${text//@${name#TRINO_}@/${!name}}
     text=${text//@${name}@/${!name}}
   done
