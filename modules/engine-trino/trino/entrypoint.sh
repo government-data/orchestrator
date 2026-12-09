@@ -14,12 +14,17 @@
 #     are counted from the core's live machines (`GET /v1/machines`, with
 #     the module's machine client) and size it (tiers.sh `cluster`); every
 #     minute they are counted again, and when the sizing would change (a
-#     worker joined, approved or retired) Trino is stopped, so Docker
-#     starts it again on the new count: Trino reads these settings at
-#     start only. Without an answer it stays as it is (none at start:
-#     tier S, one node).
+#     worker joined, approved or retired) Trino, this script's child, is
+#     stopped and the script runs again in the same process: Trino reads
+#     these settings at start only, and the container is not restarted, so
+#     the lake proxy, which shares its network, keeps it. Without an answer
+#     it stays as it is (none at start: tier S, one node).
 set -euo pipefail
 MODULE=/etc/trino-module
+# What the environment gave, kept for a run again (tiers.sh exports its own).
+if [ -z "${QD_ENTRY_STARTED:-}" ]; then
+  export QD_ENTRY_STARTED=yes QD_ENTRY_INCLUDE=${TRINO_INCLUDE_COORDINATOR:-}
+fi
 # shellcheck source=tiers.sh
 . "$MODULE/tiers.sh"
 
@@ -135,20 +140,35 @@ sync_jwks() {
 sync_jwks
 (while sleep "${TRINO_JWKS_REFRESH_SECONDS:-300}"; do sync_jwks; done) &
 
-if [ "${WATCH_WORKERS:-}" = yes ]; then
-  (
-    was=$(sizing "$TRINO_WORKERS" "$TRINO_UP")
-    while sleep "${TRINO_WORKERS_REFRESH_SECONDS:-60}"; do
-      read -r live up <<<"$(count_workers)" || continue
-      [ -n "${live:-}" ] || continue
-      now=$(sizing "$live" "$up")
-      if [ "$now" != "$was" ]; then
-        echo "{\"level\":\"WARN\",\"message\":\"Trino workers now $live live, $up approved (was $TRINO_WORKERS, $TRINO_UP): Trino stops to start again sized for them\"}"
-        kill -TERM 1
-        exit 0
-      fi
-    done
-  ) &
+if [ "${WATCH_WORKERS:-}" != yes ]; then
+  exec /usr/lib/trino/bin/launcher run --etc-dir "$ETC"
 fi
 
-exec /usr/lib/trino/bin/launcher run --etc-dir "$ETC"
+# Sized by the workers: Trino runs as this script's child, Docker's stop
+# passed on to it. When the count would size it otherwise, Trino stops and
+# this script runs again in the same process (same container, same network:
+# a restarted container would leave the lake proxy, `network_mode:
+# service:coordinator`, in the old one's network, refusing every lake call).
+/usr/lib/trino/bin/launcher run --etc-dir "$ETC" &
+trino=$!
+trap 'kill -TERM "$trino" 2>/dev/null; wait "$trino"; exit 143' TERM INT
+was=$(sizing "$TRINO_WORKERS" "$TRINO_UP")
+while kill -0 "$trino" 2>/dev/null; do
+  sleep "${TRINO_WORKERS_REFRESH_SECONDS:-60}" &
+  wait $! || true
+  kill -0 "$trino" 2>/dev/null || break
+  read -r live up <<<"$(count_workers)" || continue
+  [ -n "${live:-}" ] || continue
+  [ "$(sizing "$live" "$up")" != "$was" ] || continue
+  echo "{\"level\":\"WARN\",\"message\":\"Trino workers now $live live, $up approved (was $TRINO_WORKERS, $TRINO_UP): Trino stops to start again sized for them\"}"
+  trap - TERM INT
+  kill -TERM "$trino"
+  wait "$trino" || true
+  for job in $(jobs -p); do kill "$job" 2>/dev/null || true; done
+  unset TRINO_WORKERS TRINO_UP WATCH_WORKERS TRINO_INCLUDE_COORDINATOR
+  if [ -n "$QD_ENTRY_INCLUDE" ]; then export TRINO_INCLUDE_COORDINATOR=$QD_ENTRY_INCLUDE; fi
+  exec "$0" "$@"
+done
+set +e
+wait "$trino"
+exit $?
