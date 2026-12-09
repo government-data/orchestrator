@@ -14,7 +14,8 @@ mod run;
 mod window;
 
 pub use attempts::{
-    retry, retry_delay, Interrupted, Interruption, OnInterrupt, Retry, MAX_ATTEMPTS,
+    dependency_delay, retry, retry_delay, Interrupted, Interruption, OnInterrupt, Retry,
+    DEPENDENCY_MAX_ATTEMPTS, DEPENDENCY_MAX_DELAY_SECS, DEPENDENCY_WINDOW_MINUTES, MAX_ATTEMPTS,
     RETRY_FIRST_DELAY_SECS, RETRY_MAX_AGE_HOURS, RETRY_MAX_DELAY_SECS,
 };
 pub use chain::{next_move, validate_steps, ChainMove, ChainStep, Setup, MAX_STEPS};
