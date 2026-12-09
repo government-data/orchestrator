@@ -24,6 +24,18 @@
 # a watcher gone, makes the container unhealthy (`entrypoint.sh health`
 # reads both; the healthcheck runs the copy kept in the tmpfs).
 #
+# The proxy shares Trino's network namespace (`network_mode: service:…`):
+# Trino reaches it on 127.0.0.1:9000 there. When that container is
+# restarted or recreated alone, the proxy stays in the old namespace, which
+# keeps its loopback (so Traefik's ping still answers) but loses every
+# other interface: Trino, in the new one, gets "connection refused" and
+# the lake cannot be read. So the watcher also looks, every
+# QD_PROXY_NETNS_EVERY seconds, whether the namespace still has an
+# interface besides the loopback; twice without one, it stops the container
+# (TERM to its init), and Docker starts it again inside the namespace of
+# Trino's container as it is now (compose recreates it with Trino:
+# `depends_on` with `restart: true`). `entrypoint.sh health` fails meanwhile.
+#
 # Its lines are JSON, as Traefik's (sdk decision 0027): time, level, msg.
 # The watcher is detached (a child of the container's init, `init: true`).
 set -eu
@@ -31,6 +43,8 @@ SRC=${QD_PROXY_SOURCE:-/run/qd-node}
 ROUTES=${QD_PROXY_ROUTES:-/etc/qd/proxy/dynamic.yml}
 DYN=${QD_PROXY_DYNAMIC:-/run/qd-proxy}
 EVERY=${QD_PROXY_CHECK_EVERY:-30}
+NETNS_EVERY=${QD_PROXY_NETNS_EVERY:-5}
+NETS=${QD_PROXY_NET_DEV:-/proc/net/dev}
 WAIT=${QD_PROXY_WAIT:-300}
 LIMIT=${QD_PROXY_FAIL_LIMIT:-10}
 KEPT=$DYN/routes.yml.in
@@ -49,9 +63,14 @@ log() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$level" "$msg" >&2
 }
 
-# `entrypoint.sh health`: the routes copied for the certificate in use and
-# the watcher alive.
+# Whether the network namespace still has an interface besides the
+# loopback: its container (Trino's) is the one running.
+attached() { tail -n +3 "$NETS" 2>/dev/null | grep -qv '^ *lo:'; }
+
+# `entrypoint.sh health`: the namespace still Trino's, the routes copied
+# for the certificate in use and the watcher alive.
 if [ "${1:-}" = health ]; then
+  attached || exit 1
   [ ! -e "$STALE" ] || exit 1
   [ -s "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null || exit 1
   exit 0
@@ -77,7 +96,22 @@ watch() {
   set +e
   current=$1
   failed=0
-  while sleep "$EVERY"; do
+  detached=0
+  since=0
+  while sleep "$NETNS_EVERY"; do
+    if attached; then
+      detached=0
+    else
+      detached=$((detached + 1))
+      if [ "$detached" -ge 2 ]; then
+        log error "the container whose network the proxy shares is gone (restarted or recreated without the proxy): Trino cannot reach the lake on 127.0.0.1:9000. The proxy stops, Docker starts it again in the container's new network"
+        kill -TERM "$STOP"
+        return
+      fi
+    fi
+    since=$((since + NETNS_EVERY))
+    [ "$since" -ge "$EVERY" ] || continue
+    since=0
     present || continue
     now=$(fingerprint)
     [ "$now" = "$current" ] && continue
