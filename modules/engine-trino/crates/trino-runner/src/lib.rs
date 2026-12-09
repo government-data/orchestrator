@@ -28,7 +28,10 @@ pub use document::Document;
 pub use domains::{name_check, Lookup, NoResolver, Resolver, MAX_DOMAINS};
 pub use engine::{parameters, TrinoEngine, KINDS};
 pub use mismatch::{column_named, Mismatch};
-pub use pools::{pools, rules_concurrency, rules_kinds, FAIR_BY, RULES_POOL};
+pub use pools::{
+    cluster_jobs, cluster_rules, pools, pools_for, rules_concurrency, rules_for, rules_kinds,
+    runner_concurrency, FAIR_BY, RULES_POOL,
+};
 pub use ports::{
     one_line, Core, CoreError, Credential, Delivery, JobRequest, JobToken, Trino, TrinoFailure,
     TrinoUser, MESSAGE_CHARS,

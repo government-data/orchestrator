@@ -42,7 +42,10 @@
 # QD_LAKE_WAREHOUSE (the platform's warehouse, as the core hands a role it),
 # QD_OIDC_MACHINE_CLIENT_ID (the module's machine client; its secret is
 # the agent's oidc-machine-secret file).
-# Optional: TRINO_TIER (s), TRINO_WORKERS, RUNNER_CONCURRENCY (1).
+# Optional: TRINO_TIER (auto: S on one node, `cluster` with Trino workers,
+# counted from the core's machines; or xs, s, m, l), TRINO_WORKERS (their
+# count, instead of the core's), RUNNER_CONCURRENCY (auto: 1 on one node,
+# the rules pool plus the extract jobs with workers).
 #
 # The lake user's keys are the fixed role-secret names of query engines,
 # lake-query-engine-access-key and lake-query-engine-secret-key (rulings 51
@@ -114,9 +117,15 @@ services:
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 443
     stop_grace_period: 2m
-    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key, trino-events-secret]
+    # oidc-machine-secret: the core's live machines, to size it by the
+    # Trino workers (entrypoint.sh, TRINO_TIER auto).
+    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key, trino-events-secret, oidc-machine-secret]
     environment:
-      TRINO_TIER: ${TRINO_TIER:-s}
+      TRINO_TIER: ${TRINO_TIER:-auto}
+      TRINO_WORKERS: ${TRINO_WORKERS:-}
+      QD_CORE_URL: ${QD_CORE_URL:?}
+      QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
+      QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       TRINO_NODE_ID: coordinator
       TRINO_INTERNAL_ADDRESS: trino.${QD_CORE_NAME:?}
       TRINO_DISCOVERY_URI: https://trino.${QD_CORE_NAME:?}
@@ -232,8 +241,9 @@ services:
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       TRINO_URL: https://trino.${QD_CORE_NAME:?}
       TRINO_VERSION: "484"
-      TRINO_TIER: ${TRINO_TIER:-s}
-      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
+      TRINO_TIER: ${TRINO_TIER:-auto}
+      TRINO_WORKERS: ${TRINO_WORKERS:-}
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-}
       QD_METRICS_ADDR: 0.0.0.0:9464
       QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]

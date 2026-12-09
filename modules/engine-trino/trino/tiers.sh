@@ -3,6 +3,10 @@
 # node, coordinator and worker; on L the coordinator only plans and the
 # workers are query-trino's (their own memory is query-trino's tier). Any
 # value can be set in the environment instead (TRINO_HEAP, …).
+#
+# TRINO_TIER `auto` (the default) follows the installation's Trino workers
+# (TRINO_WORKERS, entrypoint.sh: the core's live machines of role
+# trino-worker): none, tier S on this one node; one or more, `cluster`.
 # shellcheck shell=bash
 tier() {
   local heap headroom cap rules bi_n bi_mem bi_share include retry=NONE
@@ -10,7 +14,15 @@ tier() {
   # entity key lookup's run (rulings 84 and 102): concurrency and memory
   # per query of each group; no record sizes them, so small to begin with.
   local jobs_n=1 extract_mem=1GB read_mem=256MB
-  case "${TRINO_TIER:-s}" in
+  local t=${TRINO_TIER:-auto}
+  if [ "$t" = auto ]; then
+    if ((${TRINO_WORKERS:-0} > 0)); then
+      cluster "$TRINO_WORKERS"
+      return
+    fi
+    t=s
+  fi
+  case "$t" in
     xs) heap=6G headroom=1800MB cap=3GB rules=1 bi_n=2 bi_mem=600MB bi_share=29% include=true extract_mem=512MB ;;
     s) heap=10G headroom=3GB cap=5GB rules=1 bi_n=4 bi_mem=512MB bi_share=29% include=true ;;
     m) heap=26G headroom=6GB cap=7GB rules=2 bi_n=6 bi_mem=1GB bi_share=30% include=true jobs_n=2 extract_mem=2GB read_mem=512MB ;;
@@ -49,6 +61,47 @@ tier() {
   # Tier L repeats a query a lost worker cut (BI does not: its session
   # sets NONE); one node has nothing to repeat on.
   TRINO_RETRY_POLICY=${TRINO_RETRY_POLICY:-$retry}
+  export TRINO_INCLUDE_COORDINATOR
+}
+
+# The coordinator of `$1` (1 or more) Trino workers, as the load test of
+# 2026-12-09 measured them (3 r6i.xlarge workers: the master at 91 % CPU
+# planning, running splits and Superset; the workers at a third): it only
+# plans (TRINO_UP, the workers approved, is 1 or more: else it still runs
+# splits, or no query would), and the concurrency grows with the workers:
+# rule statements 2 per worker (at most 8; the job runner's `rules` pool
+# takes the same, trino-runner's `cluster_rules`), extract and read jobs one
+# more than the workers (at most 4), BI 4 + 2 per worker (at most 16).
+# A query's memory over the cluster is the workers' sum of their own cap
+# per node (TRINO_WORKER_QUERY_CAP, 12GB: 55 % of a 31 GiB worker's heap,
+# query-trino's tiers.sh); each worker still refuses past its own cap, so a
+# smaller worker cannot be overrun. The coordinator's heap is tier S's.
+cluster() {
+  local w=$1 min4 min8
+  min4=$((w < 4 ? w : 4))
+  min8=$((w < 8 ? w : 8))
+  heap=10G headroom=3GB cap=5GB
+  if [ -z "${TRINO_HEAP:-}" ]; then
+    fit "$heap" "$headroom" "$cap"
+  fi
+  TRINO_HEAP=${TRINO_HEAP:-$heap}
+  TRINO_HEADROOM=${TRINO_HEADROOM:-$headroom}
+  TRINO_NODE_CAP=${TRINO_NODE_CAP:-$cap}
+  TRINO_QUERY_CAP=${TRINO_QUERY_CAP:-$((w * $(mb "${TRINO_WORKER_QUERY_CAP:-12GB}")))MB}
+  rules=$((2 * w > 8 ? 8 : 2 * w))
+  RULES_CONCURRENCY=${RULES_CONCURRENCY:-$rules}
+  BI_CONCURRENCY=${BI_CONCURRENCY:-$((4 + 2 * w > 16 ? 16 : 4 + 2 * w))}
+  BI_MEMORY=${BI_MEMORY:-${min8}GB}
+  BI_SHARE=${BI_SHARE:-30%}
+  BI_CPU_SOFT=${BI_CPU_SOFT:-1h}
+  BI_CPU_HARD=${BI_CPU_HARD:-2h}
+  BI_SCAN=${BI_SCAN:-500GB}
+  JOBS_CONCURRENCY=${JOBS_CONCURRENCY:-$((w + 1 > 4 ? 4 : w + 1))}
+  EXTRACT_MEMORY=${EXTRACT_MEMORY:-$((2 * min4))GB}
+  READ_MEMORY=${READ_MEMORY:-512MB}
+  if ((${TRINO_UP:-$w} > 0)); then include=false; else include=true; fi
+  TRINO_INCLUDE_COORDINATOR=${TRINO_INCLUDE_COORDINATOR:-$include}
+  TRINO_RETRY_POLICY=${TRINO_RETRY_POLICY:-QUERY}
   export TRINO_INCLUDE_COORDINATOR
 }
 
