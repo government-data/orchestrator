@@ -140,6 +140,10 @@ sync_jwks() {
 sync_jwks
 (while sleep "${TRINO_JWKS_REFRESH_SECONDS:-300}"; do sync_jwks; done) &
 
+# The launcher's pid file of an earlier start (the data directory is a
+# volume): it names PID 1, which is this script when Trino runs as its
+# child, and the launcher would refuse "already running as 1".
+rm -f /data/trino/var/run/launcher.pid
 if [ "${WATCH_WORKERS:-}" != yes ]; then
   exec /usr/lib/trino/bin/launcher run --etc-dir "$ETC"
 fi
