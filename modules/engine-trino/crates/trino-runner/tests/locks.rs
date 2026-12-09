@@ -1,9 +1,10 @@
 //! Ruling 92(b)'s per-table locks through the engine and the contract
-//! fake: a run takes the locks its statements name before the first that
-//! carries one, in name order, and gives each back after its last; another
-//! run waits for a lock held; a failed or cancelled run frees what it
-//! holds; a repeated attempt resumes under the lock; a malformed lock name
-//! refuses the bundle.
+//! fake: a statement holds its table's lock only around itself (and the
+//! statements in order right after it of the same lock), a run that writes
+//! a locked table holds its dataset's lock from start to end; another run
+//! waits for a lock held; a failed or cancelled run frees what it holds; a
+//! repeated attempt resumes under the lock; a malformed lock name refuses
+//! the bundle.
 
 mod common;
 
@@ -112,7 +113,7 @@ async fn drive(runner: &Tested) -> Ended {
 }
 
 #[tokio::test]
-async fn locks_are_held_from_the_first_locked_statement_to_each_ones_last() {
+async fn a_tables_lock_is_held_around_its_statements_only() {
     let (runner, fake, w) = setup(gold_write());
     script(&w);
     let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
@@ -122,14 +123,50 @@ async fn locks_are_held_from_the_first_locked_statement_to_each_ones_last() {
     let seen = w.seen.lock().unwrap().clone();
     let expected = vec![
         ("INSERT scratch".to_string(), None, None),
-        ("INSERT results".into(), me.clone(), me.clone()),
-        ("INSERT summary".into(), me.clone(), me.clone()),
-        // The flip was the summary lock's last statement.
+        ("INSERT results".into(), me.clone(), None),
+        ("INSERT summary".into(), None, me.clone()),
         ("DELETE results".into(), me.clone(), None),
         ("DELETE scratch".into(), None, None),
     ];
     assert_eq!(seen, expected);
     assert_eq!(fake.lock_holder(RESULTS), None);
+    assert_eq!(fake.lock_holder("dataset:loans"), None);
+}
+
+#[tokio::test]
+async fn statements_in_order_of_one_lock_hold_it_from_the_first_to_the_last() {
+    // A delete, then the insert that replaces its rows: one stretch.
+    let p = bundle(json!([
+        locked("drop_old", "DELETE results", RESULTS),
+        locked("results", "INSERT results", RESULTS),
+        locked("flip", "INSERT summary", SUMMARY),
+    ]));
+    let (runner, fake, w) = setup(p);
+    w.trino.on("DELETE results", vec![Script::Count(1)]);
+    w.trino.on("INSERT results", vec![Script::Count(1)]);
+    w.trino.on("INSERT summary", vec![Script::Count(1)]);
+    let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
+    drive(&runner).await;
+    assert_eq!(fake.run(&run).unwrap().state, RunState::Succeeded);
+    let me = Some(run.clone());
+    let seen = w.seen.lock().unwrap().clone();
+    assert_eq!(
+        seen,
+        vec![
+            ("DELETE results".to_string(), me.clone(), None),
+            ("INSERT results".into(), me.clone(), None),
+            ("INSERT summary".into(), None, me.clone()),
+        ]
+    );
+    let locks: Vec<String> = fake
+        .run(&run)
+        .unwrap()
+        .logs
+        .iter()
+        .map(|l| l.line.clone())
+        .filter(|l| l.starts_with("waiting"))
+        .collect();
+    assert!(locks.is_empty(), "{locks:?}");
 }
 
 #[tokio::test]
@@ -148,7 +185,9 @@ async fn a_held_lock_is_waited_for_and_a_failed_run_frees_it() {
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert_eq!(fake.lock_holder(RESULTS), Some(first.clone()));
     assert_eq!(w.seen.lock().unwrap().len(), 1, "the second waits");
-    let waits = |l: &engine_port::LogLine| l.line == format!("waiting for lock {RESULTS}");
+    // Both runs are of one bundle, so of one dataset: the second waits for
+    // the dataset's lock the first holds from its start to its end.
+    let waits = |l: &engine_port::LogLine| l.line == "waiting for lock dataset:loans";
     assert!(fake.run(&second).unwrap().logs.iter().any(waits));
     w.trino.killed.notify_waiters();
     for t in [a, b] {

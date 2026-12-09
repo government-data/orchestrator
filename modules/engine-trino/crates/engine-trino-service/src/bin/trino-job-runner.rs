@@ -74,6 +74,9 @@ async fn run() -> Result<(), String> {
         &setting("TRINO_VERSION")?,
         concurrency,
     )
+    // A cut's statements side by side share the rules pool's R slots: as
+    // many rule statements as Trino's `rules` group runs at once.
+    .with_statements(pools.pools[0].size)
     .with_resolver(Arc::new(UdpResolver::from_system()));
     let mut registry = prometheus_client::registry::Registry::default();
     let metrics = RunnerMetrics::register(&engine.descriptor(), &mut registry);

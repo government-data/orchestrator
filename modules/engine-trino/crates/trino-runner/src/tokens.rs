@@ -60,6 +60,11 @@ impl<'a> Tokens<'a> {
     pub(crate) fn job(&self) -> &'a str {
         self.job
     }
+
+    /// The job's own Trino user.
+    pub(crate) fn user(&self) -> TrinoUser {
+        self.user
+    }
 }
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {

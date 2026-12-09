@@ -12,6 +12,7 @@ mod domains;
 mod engine;
 mod locks;
 mod mismatch;
+mod plan;
 mod pools;
 mod ports;
 mod report;

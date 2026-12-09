@@ -102,10 +102,15 @@ pub struct Statement {
     #[serde(default)]
     pub only_if_rows: Option<OnlyIfRows>,
     /// The per-table lock it writes under (ruling 92(b)): a table's name
-    /// `<catalog>.<schema>.<table>`, held from before the first statement
-    /// that names it to after the last.
+    /// `<catalog>.<schema>.<table>`, held around it (and the statements in
+    /// order right after it that name the same lock).
     #[serde(default)]
     pub lock: Option<String>,
+    /// The earlier statements it waits for when it may run beside others:
+    /// it starts once each of them and every earlier statement without
+    /// `needs` ended. Absent, it waits for every earlier statement.
+    #[serde(default)]
+    pub needs: Option<Vec<String>>,
 }
 
 /// The count a statement waits on.
