@@ -78,3 +78,56 @@ async fn a_runner_sends_the_rules_pool_and_sends_it_again_after_a_restart() {
     restarted.send_pools(&pools("m").unwrap()).await.unwrap();
     assert_eq!(fake.pools(), Some(pools("m").unwrap()), "the same pools");
 }
+
+/// tiers.sh's `cluster` for `workers`, as the coordinator renders it:
+/// (RULES_CONCURRENCY, JOBS_CONCURRENCY, include-coordinator).
+fn rendered_cluster(workers: u32, up: u32) -> (u32, u32, String) {
+    let script = format!(
+        "{TIERS}\nTRINO_TIER=auto TRINO_WORKERS={workers} TRINO_UP={up} TRINO_HEAP=10G; tier; \
+         echo \"$RULES_CONCURRENCY $JOBS_CONCURRENCY $TRINO_INCLUDE_COORDINATOR\""
+    );
+    let out = std::process::Command::new("bash")
+        .args(["-c", &script])
+        .output()
+        .expect("bash");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8(out.stdout).unwrap();
+    let mut f = text.split_whitespace();
+    (
+        f.next().unwrap().parse().unwrap(),
+        f.next().unwrap().parse().unwrap(),
+        f.next().unwrap().to_string(),
+    )
+}
+
+#[test]
+fn auto_follows_the_workers_as_tiers_sh_renders_them() {
+    use trino_runner::{cluster_jobs, cluster_rules, pools_for, rules_for, runner_concurrency};
+    assert_eq!(rules_for("auto", 0), Ok(1), "one node: tier S");
+    assert_eq!(runner_concurrency("auto", 0), Ok(1));
+    assert_eq!(
+        runner_concurrency("s", 3),
+        Ok(1),
+        "an explicit tier keeps 1"
+    );
+    for w in [1, 2, 3, 4, 6, 12] {
+        let (rules, jobs, include) = rendered_cluster(w, w);
+        assert_eq!(rules, cluster_rules(w), "{w} workers");
+        assert_eq!(jobs, cluster_jobs(w), "{w} workers");
+        assert_eq!(include, "false", "the coordinator only plans");
+        assert_eq!(pools_for("auto", w).unwrap().pools[0].size, rules);
+        assert_eq!(runner_concurrency("auto", w), Ok(rules + jobs));
+    }
+    assert_eq!((cluster_rules(3), cluster_jobs(3)), (6, 4));
+    assert_eq!((cluster_rules(12), cluster_jobs(12)), (8, 4), "capped");
+    let (_, _, include) = rendered_cluster(1, 0);
+    assert_eq!(
+        include, "true",
+        "no worker up yet: the coordinator still runs splits"
+    );
+    assert!(pools_for("xl", 1).is_err());
+}

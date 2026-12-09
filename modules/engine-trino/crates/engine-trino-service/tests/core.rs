@@ -107,3 +107,49 @@ async fn the_adapter_reads_each_route() {
     assert_eq!(c.grants().await.unwrap()[0].subject, "job_sample_loans");
     assert!(c.bundle("../x", &job).await.is_err(), "not a run id");
 }
+
+#[tokio::test]
+async fn the_trino_workers_are_the_live_machines_of_their_role() {
+    let app = Router::new()
+        .route(
+            "/oauth/token",
+            post(|| async { Json(json!({"access_token": "m", "expires_in": 300})) }),
+        )
+        .route(
+            "/api/v1/machines",
+            get(|headers: axum::http::HeaderMap| async move {
+                assert_eq!(headers["authorization"], "Bearer m");
+                Json(json!({"machines": [
+                    {"name": "qd-master", "role": "app", "state": "approved"},
+                    {"name": "lake-1", "role": "lake", "state": "approved"},
+                    {"name": "trino-worker", "role": "trino-worker", "state": "approved"},
+                    {"name": "trino-worker-2", "role": "trino-worker", "state": "pending"}
+                ]}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let core = HttpCore::new(
+        reqwest::Client::new(),
+        &format!("http://{addr}/modules/quality"),
+        &format!("http://{addr}"),
+        MachineClient {
+            id: "engine-trino-machine".into(),
+            secret: "s".into(),
+        },
+    );
+    assert_eq!(
+        core.trino_workers(&format!("http://{addr}/api")).await,
+        Some(2)
+    );
+    assert_eq!(
+        core.trino_workers(&format!("http://{addr}/nothing")).await,
+        None
+    );
+    assert_eq!(
+        engine_trino_service::trino_workers_in(&json!({"machines": []})),
+        Some(0)
+    );
+    assert_eq!(engine_trino_service::trino_workers_in(&json!({})), None);
+}

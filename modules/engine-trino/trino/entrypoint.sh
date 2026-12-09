@@ -9,11 +9,68 @@
 #     (`${ENV:…}`), never printed;
 #   - the static catalogs are copied where `CREATE CATALOG` writes;
 #   - the core's public keys for audience `trino` are kept as one PEM file
-#     per key id, read again every few minutes.
+#     per key id, read again every few minutes;
+#   - with TRINO_TIER `auto` (the default), the installation's Trino workers
+#     are counted from the core's live machines (`GET /v1/machines`, with
+#     the module's machine client) and size it (tiers.sh `cluster`); every
+#     minute they are counted again, and when the sizing would change (a
+#     worker joined, approved or retired) Trino, this script's child, is
+#     stopped and the script runs again in the same process: Trino reads
+#     these settings at start only, and the container is not restarted, so
+#     the lake proxy, which shares its network, keeps it. Without an answer
+#     it stays as it is (none at start: tier S, one node).
 set -euo pipefail
 MODULE=/etc/trino-module
+# What the environment gave, kept for a run again (tiers.sh exports its own).
+if [ -z "${QD_ENTRY_STARTED:-}" ]; then
+  export QD_ENTRY_STARTED=yes QD_ENTRY_INCLUDE=${TRINO_INCLUDE_COORDINATOR:-}
+fi
 # shellcheck source=tiers.sh
 . "$MODULE/tiers.sh"
+
+# The issuer is the web's address, whose certificate may be public (Let's
+# Encrypt) or the installation's: curl trusts the image's public roots and
+# the installation's CA together (--cacert alone would drop the public ones).
+TRUST=/data/trino/trust.pem
+mkdir -p /data/trino
+cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem >"$TRUST.tmp"
+if [ -f /run/qd-node/ca.crt ]; then cat /run/qd-node/ca.crt >>"$TRUST.tmp"; fi
+mv "$TRUST.tmp" "$TRUST"
+
+# "<live> <approved>": the core's machines of role trino-worker not retired,
+# and those approved; nothing printed when the core cannot be asked.
+count_workers() {
+  local secret token body m live=0 up=0
+  [ -n "${QD_OIDC_MACHINE_CLIENT_ID:-}" ] && [ -n "${QD_CORE_URL:-}" ] &&
+    [ -r /run/secrets/oidc-machine-secret ] || return 0
+  IFS= read -r secret </run/secrets/oidc-machine-secret || [ -n "$secret" ] || return 0
+  body=$(curl --fail --silent --max-time 10 --cacert "$TRUST" -u "$QD_OIDC_MACHINE_CLIENT_ID:$secret" \
+    --data grant_type=client_credentials --data audience=core "${QD_OIDC_ISSUER%/}/oauth/token") || return 0
+  [[ $body =~ \"access_token\":\"([^\"]+)\" ]] || return 0
+  token=${BASH_REMATCH[1]}
+  body=$(curl --fail --silent --max-time 10 --cacert /run/qd-node/ca.crt --cert /run/qd-node/machine.pem \
+    -H "Authorization: Bearer $token" "${QD_CORE_URL%/}/v1/machines") || return 0
+  [[ $body == *'"machines"'* ]] || return 0
+  while [[ $body =~ \{([^{}]*)\} ]]; do
+    m=${BASH_REMATCH[1]}
+    body=${body#*"${BASH_REMATCH[0]}"}
+    m=${m//[[:space:]]/}
+    [[ $m == *'"role":"trino-worker"'* ]] || continue
+    live=$((live + 1))
+    [[ $m == *'"state":"approved"'* ]] && up=$((up + 1))
+  done
+  echo "$live $up"
+}
+# What sizes the coordinator from a count: the live workers, and whether
+# one is up (then the coordinator only plans).
+sizing() { echo "$1 $(($2 > 0 ? 1 : 0))"; }
+
+if [ "${TRINO_TIER:-auto}" = auto ] && [ -z "${TRINO_WORKERS:-}" ]; then
+  read -r TRINO_WORKERS TRINO_UP <<<"$(count_workers)" || true
+  TRINO_WORKERS=${TRINO_WORKERS:-0} TRINO_UP=${TRINO_UP:-0}
+  WATCH_WORKERS=yes
+  echo "{\"level\":\"INFO\",\"message\":\"Trino workers: $TRINO_WORKERS live, $TRINO_UP approved\"}"
+fi
 tier
 
 ETC=/data/trino/etc
@@ -25,7 +82,7 @@ render "$MODULE/etc/resource-groups.json.in" "$ETC/resource-groups.json"
 render "$MODULE/etc/session-property-config.json.in" "$ETC/session-property-config.json"
 cat >>"$ETC/config.properties" <<PROPS
 
-# Tier ${TRINO_TIER:-s} (tiers.sh): the pool is the heap less the headroom;
+# Tier ${TRINO_TIER:-auto}, ${TRINO_WORKERS:-0} worker(s) (tiers.sh): the pool is the heap less the headroom;
 # the rule jobs' cap per node and per query; spill on its own volume, at
 # the image's /home/trino (compose.yml).
 memory.heap-headroom-per-node=${TRINO_HEADROOM}
@@ -48,14 +105,6 @@ TRINO_LAKE_ACCESS_KEY=$(secret /run/secrets/lake-query-engine-access-key)
 TRINO_LAKE_SECRET_KEY=$(secret /run/secrets/lake-query-engine-secret-key)
 TRINO_EVENTS_SECRET=$(secret /run/secrets/trino-events-secret)
 export TRINO_SHARED_SECRET TRINO_LAKE_ACCESS_KEY TRINO_LAKE_SECRET_KEY TRINO_EVENTS_SECRET
-
-# The issuer is the web's address, whose certificate may be public (Let's
-# Encrypt) or the installation's: curl trusts the image's public roots and
-# the installation's CA together (--cacert alone would drop the public ones).
-TRUST=/data/trino/trust.pem
-cat /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem >"$TRUST.tmp"
-if [ -f /run/qd-node/ca.crt ]; then cat /run/qd-node/ca.crt >>"$TRUST.tmp"; fi
-mv "$TRUST.tmp" "$TRUST"
 
 # The core's keys: Trino 484 verifies RSA and EC keys from files; a P-256
 # public key in X.509 form is a fixed 27-byte header then x and y.
@@ -91,4 +140,39 @@ sync_jwks() {
 sync_jwks
 (while sleep "${TRINO_JWKS_REFRESH_SECONDS:-300}"; do sync_jwks; done) &
 
-exec /usr/lib/trino/bin/launcher run --etc-dir "$ETC"
+# The launcher's pid file of an earlier start (the data directory is a
+# volume): it names PID 1, which is this script when Trino runs as its
+# child, and the launcher would refuse "already running as 1".
+rm -f /data/trino/var/run/launcher.pid
+if [ "${WATCH_WORKERS:-}" != yes ]; then
+  exec /usr/lib/trino/bin/launcher run --etc-dir "$ETC"
+fi
+
+# Sized by the workers: Trino runs as this script's child, Docker's stop
+# passed on to it. When the count would size it otherwise, Trino stops and
+# this script runs again in the same process (same container, same network:
+# a restarted container would leave the lake proxy, `network_mode:
+# service:coordinator`, in the old one's network, refusing every lake call).
+/usr/lib/trino/bin/launcher run --etc-dir "$ETC" &
+trino=$!
+trap 'kill -TERM "$trino" 2>/dev/null; wait "$trino"; exit 143' TERM INT
+was=$(sizing "$TRINO_WORKERS" "$TRINO_UP")
+while kill -0 "$trino" 2>/dev/null; do
+  sleep "${TRINO_WORKERS_REFRESH_SECONDS:-60}" &
+  wait $! || true
+  kill -0 "$trino" 2>/dev/null || break
+  read -r live up <<<"$(count_workers)" || continue
+  [ -n "${live:-}" ] || continue
+  [ "$(sizing "$live" "$up")" != "$was" ] || continue
+  echo "{\"level\":\"WARN\",\"message\":\"Trino workers now $live live, $up approved (was $TRINO_WORKERS, $TRINO_UP): Trino stops to start again sized for them\"}"
+  trap - TERM INT
+  kill -TERM "$trino"
+  wait "$trino" || true
+  for job in $(jobs -p); do kill "$job" 2>/dev/null || true; done
+  unset TRINO_WORKERS TRINO_UP WATCH_WORKERS TRINO_INCLUDE_COORDINATOR
+  if [ -n "$QD_ENTRY_INCLUDE" ]; then export TRINO_INCLUDE_COORDINATOR=$QD_ENTRY_INCLUDE; fi
+  exec "$0" "$@"
+done
+set +e
+wait "$trino"
+exit $?
