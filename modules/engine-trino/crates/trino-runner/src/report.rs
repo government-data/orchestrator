@@ -102,6 +102,13 @@ impl Trail {
         });
     }
 
+    /// The statements' lines in the bundle's order (side by side, they end
+    /// in another).
+    pub(crate) fn in_order(&mut self, bundle: &Bundle) {
+        let at = |id: &str| bundle.statements.iter().position(|s| s.id == id);
+        self.statements.sort_by_key(|s| at(&s.id));
+    }
+
     /// The placeholders the job filled, in the bundle's order.
     pub(crate) fn filled(&mut self, bundle: &Bundle, known: &Known) {
         self.snapshots = bundle

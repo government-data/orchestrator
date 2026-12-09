@@ -107,6 +107,7 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
             return Err("placeholder declared twice");
         }
     }
+    let plan = crate::plan::Plan::of(bundle).ok_or("bad needs")?;
     for (i, st) in bundle.statements.iter().enumerate() {
         if st
             .lock
@@ -138,21 +139,23 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
         }
         if let Some(o) = &st.only_if_rows {
             let after = index.get(o.after.as_str()).ok_or("unknown count")?;
-            let earlier_count = *after < i && is_count(&bundle.statements[*after].expects);
+            let earlier_count =
+                plan.ended_before(i, *after) && is_count(&bundle.statements[*after].expects);
             if !earlier_count {
                 return Err("bad only_if_rows");
             }
         }
         for t in tokens(&st.sql).ok_or("unclosed token")? {
             match declared.get(t) {
-                Some(Filled::Answer(source)) if *source < i => {}
+                Some(Filled::Answer(source)) if plan.ended_before(i, *source) => {}
                 // The document goes only into a values read.
                 Some(Filled::Document) if is_values(&st.expects) => {}
                 // The findings key goes only into a write.
                 Some(Filled::Key) if matches!(st.expects, Expects::Count { .. }) => {}
                 // A domains read's outcome goes only into a later write.
                 Some(Filled::Domains(source))
-                    if *source < i && matches!(st.expects, Expects::Count { .. }) => {}
+                    if plan.ended_before(i, *source)
+                        && matches!(st.expects, Expects::Count { .. }) => {}
                 _ => return Err("undeclared, later or misplaced token"),
             }
         }

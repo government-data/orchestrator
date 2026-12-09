@@ -1,82 +1,233 @@
-//! A run's statements in order (core decision 0090, points 6.2 and 7.3;
-//! amendment A1's skipped deletes and placeholders).
+//! A run's statements (core decision 0090, points 6.2 and 7.3; amendment
+//! A1's skipped deletes and placeholders): in order, or side by side where
+//! the bundle says a statement needs only some earlier ones (see
+//! [`crate::plan`]). Statements side by side hold a slot of the runner's
+//! rule statements while Trino runs them (its `rules` group admits that
+//! many at once), at most that many of a run waiting for one, so runs
+//! take turns; each holds its table's lock only around itself.
 
 use std::collections::BTreeMap;
-use std::time::Instant;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::Mutex;
+use std::task::Poll;
+use std::time::{Duration, Instant};
 
 use engine_port::LogStream;
 use engine_runner::{Outcome, RunContext};
 use serde_json::Value;
+use tokio::sync::Semaphore;
 
-use crate::bundle::{Bundle, Expects, PlaceholderType, Statement};
+use crate::bundle::{Bundle, Expects, PlaceholderType, RunAs, Statement};
 use crate::check::{class, fits, Answer};
 use crate::document::Texts;
 use crate::engine::{core_down, transient, TrinoEngine};
 use crate::locks::Locks;
 use crate::mismatch::names;
-use crate::ports::{Core, Trino, TrinoFailure};
+use crate::plan::Plan;
+use crate::ports::{Core, Trino, TrinoFailure, TrinoUser};
 use crate::report::{StatementState, Trail};
 use crate::steps::{checked, column, fill, Known};
 use crate::tokens::Tokens;
 
+/// A statement's end: Trino's answer, or the outcome and Trino's message.
+type Ran = Result<Answer, (Outcome, Option<String>)>;
+
+/// A statement under way: its index, its end and how long Trino took.
+type Under<'f> = Pin<Box<dyn Future<Output = (usize, Ran, Duration)> + Send + 'f>>;
+
+/// The statements under way, polled together in the run's task.
+struct Running<'f> {
+    list: Vec<Under<'f>>,
+}
+
+impl<'f> Running<'f> {
+    fn is_empty(&self) -> bool {
+        self.list.is_empty()
+    }
+
+    async fn next(&mut self) -> Option<(usize, Ran, Duration)> {
+        if self.list.is_empty() {
+            return None;
+        }
+        std::future::poll_fn(|cx| {
+            for i in 0..self.list.len() {
+                if let Poll::Ready(v) = self.list[i].as_mut().poll(cx) {
+                    drop(self.list.swap_remove(i));
+                    return Poll::Ready(Some(v));
+                }
+            }
+            Poll::Pending
+        })
+        .await
+    }
+}
+
+/// The Trino queries a run has under way, by statement: its engine
+/// reference names them all (`id,id,…`), so a repeated attempt stops each.
+#[derive(Default)]
+pub(crate) struct Queries(Mutex<BTreeMap<usize, String>>);
+
+impl Queries {
+    fn joined(m: &BTreeMap<usize, String>) -> String {
+        m.values().cloned().collect::<Vec<_>>().join(",")
+    }
+
+    fn started(&self, i: usize, id: &str, ctx: &RunContext) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.insert(i, id.to_string());
+        ctx.engine_ref(&Self::joined(&m));
+    }
+
+    /// Statement `i` ended: the reference names the others still under
+    /// way, or this one when none is (it sends the renewal now).
+    fn ended(&self, i: usize, ctx: &RunContext) {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(id) = m.remove(&i) {
+            if m.is_empty() {
+                ctx.engine_ref(&id);
+            } else {
+                ctx.engine_ref(&Self::joined(&m));
+            }
+        }
+    }
+}
+
+/// What every statement of the run shares while it runs.
+struct Shared<'s, 't> {
+    job: &'s str,
+    tokens: tokio::sync::Mutex<&'s mut Tokens<'t>>,
+    user: TrinoUser,
+    locks: &'s Locks<'s>,
+    queries: Queries,
+    /// The run's own share of the runner's slots: at most this many of its
+    /// statements wait for one.
+    own: Semaphore,
+}
+
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
+    #[allow(clippy::too_many_lines)] // one loop: launch what is ready, take what ended
     pub(crate) async fn statements(
         &self,
         bundle: &Bundle,
         (from, mut known, mut texts): (usize, Known, Texts),
         tokens: &mut Tokens<'_>,
-        locks: &mut Locks<'_>,
+        locks: &Locks<'_>,
         trail: &mut Trail,
     ) -> Outcome {
         let ctx = locks.ctx;
         let total = bundle.statements.len();
+        let Some(plan) = Plan::of(bundle) else {
+            return Outcome::failed("bundle_invalid");
+        };
         let (mut written, mut skipped) = (0u64, 0u64);
         let mut tally = None;
+        let mut ended = vec![false; total];
+        let mut launched = vec![false; total];
         // Done by an earlier attempt: their rows are not read again.
-        for st in bundle.statements.iter().take(from) {
+        for (i, st) in bundle.statements.iter().enumerate().take(from) {
             trail.push(&st.id, StatementState::Done);
+            ended[i] = true;
+            launched[i] = true;
         }
-        for (i, st) in bundle.statements.iter().enumerate().skip(from) {
-            if let Err(o) = locks.before(i).await {
+        if let Some(st) = bundle.statements.get(from) {
+            if let Err(o) = locks.whole().await {
                 return failed(trail, st, o);
             }
-            match skips(st, &known).map(|s| s || empty_domains(bundle, st, &texts)) {
-                Ok(false) => {}
-                Ok(true) => {
-                    ctx.log(LogStream::System, &format!("statement {} skipped", st.id));
-                    trail.push(&st.id, StatementState::Skipped);
-                    skipped += 1;
-                    ctx.progress(Some(fraction(i + 1, total)), Some(&known.detail(i + 1)));
-                    locks.after(i).await;
+        }
+        let shared = Shared {
+            job: tokens.job(),
+            user: tokens.user(),
+            tokens: tokio::sync::Mutex::new(tokens),
+            locks,
+            queries: Queries::default(),
+            own: Semaphore::new(self.statement_slots()),
+        };
+        let shared = &shared;
+        let mut running = Running { list: Vec::new() };
+        let mut prefix = from;
+        let mut failure: Option<Outcome> = None;
+        let finish = |i: usize, ended: &mut [bool], prefix: &mut usize| {
+            ended[i] = true;
+            while *prefix < total && ended[*prefix] {
+                *prefix += 1;
+            }
+        };
+        loop {
+            // Start every statement that may start now, in order.
+            let mut i = prefix;
+            while failure.is_none() && i < total {
+                if launched[i] {
+                    i += 1;
                     continue;
                 }
-                Err(o) => return failed(trail, st, o),
+                if !plan.ready(i, &ended, prefix) {
+                    // Nothing after a barrier that waits may start.
+                    if plan.is_barrier(i) {
+                        break;
+                    }
+                    i += 1;
+                    continue;
+                }
+                launched[i] = true;
+                let st = &bundle.statements[i];
+                match skips(st, &known).map(|s| s || empty_domains(bundle, st, &texts)) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        ctx.log(LogStream::System, &format!("statement {} skipped", st.id));
+                        trail.push(&st.id, StatementState::Skipped);
+                        skipped += 1;
+                        finish(i, &mut ended, &mut prefix);
+                        ctx.progress(Some(fraction(&ended)), Some(&known.detail(prefix)));
+                        locks.after(i).await;
+                        // What waited on it may start now.
+                        i = prefix;
+                        continue;
+                    }
+                    Err(o) => {
+                        failure = Some(failed(trail, st, o));
+                        break;
+                    }
+                }
+                let Some(sql) = fill(&st.sql, &known, &texts) else {
+                    failure = Some(failed(trail, st, Outcome::failed("step_value_missing")));
+                    break;
+                };
+                running.list.push(Box::pin(self.launch(i, st, sql, shared)));
+                i += 1;
             }
-            // After the locks: waiting for one uses a token's time.
-            let token = match self.token_for(tokens, st.run_as).await {
-                Ok(t) => t,
-                Err(e) => return core_down(ctx, &e),
+            let Some((i, ran, elapsed)) = running.next().await else {
+                break;
             };
-            let job = tokens.job();
-            let clock = Instant::now();
-            let answer = match self.step(job, st, (&known, &texts), &token, ctx).await {
+            let st = &bundle.statements[i];
+            shared.queries.ended(i, ctx);
+            let answer = match ran {
                 Ok(a) => a,
                 Err((o, message)) => {
-                    trail.message = message;
-                    return failed(trail, st, o);
+                    if failure.is_none() {
+                        trail.message = message;
+                        failure = Some(failed(trail, st, o));
+                    }
+                    continue;
                 }
             };
-            ctx.timed(stage(&st.expects), clock.elapsed());
+            ctx.timed(stage(&st.expects), elapsed);
             let Some(n) = fits(&answer, &st.expects) else {
                 ctx.log(
                     LogStream::System,
                     &format!("statement {} answered another shape", st.id),
                 );
-                return failed(trail, st, Outcome::failed("unexpected_answer"));
+                if failure.is_none() {
+                    failure = Some(failed(trail, st, Outcome::failed("unexpected_answer")));
+                }
+                continue;
             };
             written += n;
             if let Err(o) = learn(bundle, st, &answer, &mut known) {
-                return failed(trail, st, o);
+                if failure.is_none() {
+                    failure = Some(failed(trail, st, o));
+                }
+                continue;
             }
             if matches!(st.expects, Expects::Domains { .. }) {
                 let clock = Instant::now();
@@ -90,16 +241,20 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 tally = Some(t);
             }
             // Before its progress: a repeated attempt reads it again.
-            if let Err(o) = self.values(job, st, &answer, ctx).await {
-                return failed(trail, st, o);
+            if let Err(o) = self.values(shared.job, st, &answer, ctx).await {
+                if failure.is_none() {
+                    failure = Some(failed(trail, st, o));
+                }
+                continue;
             }
             trail.done(&st.id, &st.expects, &answer.rows);
-            ctx.progress(Some(fraction(i + 1, total)), Some(&known.detail(i + 1)));
+            finish(i, &mut ended, &mut prefix);
+            ctx.progress(Some(fraction(&ended)), Some(&known.detail(prefix)));
             locks.after(i).await;
-            // Sends "statement i done" with the renewal now, not in 30 s.
-            if let Some(id) = &answer.query_id {
-                ctx.engine_ref(id);
-            }
+        }
+        debug_assert!(running.is_empty());
+        if let Some(o) = failure {
+            return o;
         }
         trail.filled(bundle, &known);
         let mut counts = BTreeMap::from([
@@ -126,20 +281,54 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         }
     }
 
+    /// One statement under way: its table's lock, its token, a slot of
+    /// Trino's `rules` group when it goes there, then Trino.
+    async fn launch(
+        &self,
+        i: usize,
+        st: &Statement,
+        sql: String,
+        shared: &Shared<'_, '_>,
+    ) -> (usize, Ran, Duration) {
+        let ctx = shared.locks.ctx;
+        // The lock first: a statement holding a slot never waits for one.
+        if let Err(o) = shared.locks.before(i).await {
+            return (i, Err((o, None)), Duration::ZERO);
+        }
+        // After the lock: waiting for one uses a token's time.
+        let token = {
+            let mut tokens = shared.tokens.lock().await;
+            match self.token_for(&mut tokens, st.run_as).await {
+                Ok(t) => t,
+                Err(e) => return (i, Err((core_down(ctx, &e), None)), Duration::ZERO),
+            }
+        };
+        let rules = st.run_as == RunAs::Report || shared.user == TrinoUser::Rules;
+        let _slot = if rules {
+            let own = shared.own.acquire().await.ok();
+            let slot = self.slots.acquire().await.ok();
+            Some((own, slot))
+        } else {
+            None
+        };
+        let clock = Instant::now();
+        let ran = self
+            .step(shared.job, (i, st), &sql, &token, (ctx, &shared.queries))
+            .await;
+        (i, ran, clock.elapsed())
+    }
+
     /// One statement filled and run, its failure classed, with Trino's
     /// message when it gave one.
     #[allow(clippy::result_large_err)] // once per failed job, moved straight on
     async fn step(
         &self,
         job: &str,
-        st: &Statement,
-        (known, texts): (&Known, &Texts),
+        (i, st): (usize, &Statement),
+        sql: &str,
         token: &str,
-        ctx: &RunContext,
-    ) -> Result<Answer, (Outcome, Option<String>)> {
-        let Some(sql) = fill(&st.sql, known, texts) else {
-            return Err((Outcome::failed("step_value_missing"), None));
-        };
+        (ctx, queries): (&RunContext, &Queries),
+    ) -> Ran {
         ctx.log(LogStream::System, &format!("statement {} started", st.id));
         // The query's id in the run's log too: what Trino's own lines name.
         let started = |id: &str| {
@@ -147,9 +336,9 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 LogStream::System,
                 &format!("statement {} is Trino query {id}", st.id),
             );
-            ctx.engine_ref(id);
+            queries.started(i, id, ctx);
         };
-        self.run_one(job, st, &sql, token, &started)
+        self.run_one(job, st, sql, token, &started)
             .await
             .map_err(|f| {
                 let c = class(&f.kind);
@@ -173,7 +362,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                     cause = message.as_deref().unwrap_or(""),
                     "statement failed"
                 );
-                for (column, read, table) in f.mismatch.iter().flat_map(|m| m.columns(&sql)) {
+                for (column, read, table) in f.mismatch.iter().flat_map(|m| m.columns(sql)) {
                     ctx.log(
                         LogStream::System,
                         &format!(
@@ -182,7 +371,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                         ),
                     );
                 }
-                if let Some(column) = f.missing.as_deref().filter(|c| names(&sql, c)) {
+                if let Some(column) = f.missing.as_deref().filter(|c| names(sql, c)) {
                     ctx.log(
                         LogStream::System,
                         &format!("statement {}: column {column} is not in the table it reads", st.id),
@@ -284,8 +473,8 @@ fn failed(trail: &mut Trail, st: &Statement, o: Outcome) -> Outcome {
 }
 
 #[allow(clippy::cast_precision_loss)]
-fn fraction(done: usize, total: usize) -> f64 {
-    done as f64 / total as f64
+fn fraction(ended: &[bool]) -> f64 {
+    ended.iter().filter(|e| **e).count() as f64 / ended.len() as f64
 }
 
 /// What a later step needs from `st`'s answer: a count an `only_if_rows`
