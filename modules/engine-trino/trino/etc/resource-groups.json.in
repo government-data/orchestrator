@@ -72,7 +72,7 @@
           "schedulingWeight": 2,
           "softMemoryLimit": "@BI_SHARE@",
           "hardConcurrencyLimit": @BI_CONCURRENCY@,
-          "maxQueued": 60,
+          "maxQueued": @BI_QUEUED@,
           "softCpuLimit": "@BI_CPU_SOFT@",
           "hardCpuLimit": "@BI_CPU_HARD@",
           "hardPhysicalDataScanLimit": "@BI_SCAN@",
