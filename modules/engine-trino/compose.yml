@@ -108,6 +108,13 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     entrypoint: ["/etc/trino-module/entrypoint.sh"]
+    # Its metrics: Trino's /metrics on the plain-HTTP port, never published,
+    # scraped by the machine's Alloy at the container's address with the
+    # Trino profile (the names it asks for); the request is Trino's
+    # read-only management user (trino/etc/config.properties).
+    labels:
+      - "qd.metrics.port=8090"
+      - "qd.metrics.profile=trino"
     networks:
       engine:
         aliases: ["trino.${QD_CORE_NAME:?}"]

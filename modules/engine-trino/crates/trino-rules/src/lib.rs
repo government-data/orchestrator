@@ -23,7 +23,9 @@
 //! catalog rules from the grants, `queries` (everyone `execute`,
 //! `qd-admin` `view` and `kill`; owners always see and kill their own),
 //! session properties for `qd-admin` only, functions of `system.builtin`
-//! only (so connectors' `query()` is refused) and no procedure.
+//! only (so connectors' `query()` is refused), no procedure, and system
+//! information read by `qd-admin` and `qd-metrics` (the metrics scrape),
+//! written by `qd-admin` alone.
 
 mod document;
 

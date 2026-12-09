@@ -4,6 +4,7 @@
   "rootGroups": [
     {
       "name": "global",
+      "jmxExport": true,
       "softMemoryLimit": "100%",
       "hardConcurrencyLimit": 100,
       "maxQueued": 1000,
@@ -11,6 +12,7 @@
       "subGroups": [
         {
           "name": "rules",
+          "jmxExport": true,
           "schedulingWeight": 8,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @RULES_CONCURRENCY@,
@@ -18,6 +20,7 @@
         },
         {
           "name": "extract",
+          "jmxExport": true,
           "schedulingWeight": 2,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @JOBS_CONCURRENCY@,
@@ -25,6 +28,7 @@
         },
         {
           "name": "source",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @JOBS_CONCURRENCY@,
@@ -32,6 +36,7 @@
         },
         {
           "name": "sample",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @JOBS_CONCURRENCY@,
@@ -39,6 +44,7 @@
         },
         {
           "name": "console",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @JOBS_CONCURRENCY@,
@@ -46,6 +52,7 @@
         },
         {
           "name": "lookup",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": @JOBS_CONCURRENCY@,
@@ -53,6 +60,7 @@
         },
         {
           "name": "maintenance",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": 1,
@@ -60,6 +68,7 @@
         },
         {
           "name": "bi",
+          "jmxExport": true,
           "schedulingWeight": 2,
           "softMemoryLimit": "@BI_SHARE@",
           "hardConcurrencyLimit": @BI_CONCURRENCY@,
@@ -78,6 +87,7 @@
         },
         {
           "name": "admin",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "100%",
           "hardConcurrencyLimit": 2,
@@ -85,6 +95,7 @@
         },
         {
           "name": "reject",
+          "jmxExport": true,
           "schedulingWeight": 1,
           "softMemoryLimit": "0%",
           "hardConcurrencyLimit": 0,

@@ -79,7 +79,13 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         "catalog_session_properties": [{"user": "qd-admin", "allow": true}, {"allow": false}],
         "functions": functions(&jobs),
         "procedures": [{"privileges": []}],
-        "system_information": [{"user": "qd-admin", "allow": ["read", "write"]}],
+        // `qd-metrics`: Trino's fixed management user (config.properties'
+        // `management.user`) of a plain-HTTP management request, the local
+        // metrics scrape of /metrics; reads only. No token maps to it.
+        "system_information": [
+            {"user": "qd-admin", "allow": ["read", "write"]},
+            {"user": "qd-metrics", "allow": ["read"]},
+        ],
     });
     (doc, invalid)
 }
