@@ -8,7 +8,7 @@ use engine_port::Finish;
 use orchestration_model::{
     retry, EngineName, FinalState, Interruption, OnInterrupt, Trigger, MAX_ATTEMPTS,
 };
-use orchestrator_postgres::{Cancelled, ClaimFor, NewRun, PgStore};
+use orchestrator_postgres::{Cancelled, ClaimFor, NewCoreFlow, NewRun, PgStore};
 
 async fn queue_one(store: &PgStore, name: &str) -> (String, NewRun) {
     let now = at("2026-11-25T10:00:00Z");
@@ -111,6 +111,101 @@ async fn an_expired_lease_is_lost_and_repeated_once() {
         "a repetition names the first run of its line"
     );
     assert!(r.attempt < MAX_ATTEMPTS);
+}
+
+/// A run of the core's flow cut because Trino (or the core) did not
+/// answer: the flow has no rule of its own, the installation's is `none`,
+/// and still it continues, attempt after attempt, its window counted from
+/// the line's first cut.
+#[tokio::test]
+async fn the_core_s_run_cut_by_a_dependency_continues() {
+    let db = common::database().await;
+    let store = db.store();
+    let now = at("2026-11-25T10:00:00Z");
+    store
+        .register(&descriptor("an-engine", "-"), "r1", now)
+        .await
+        .unwrap();
+    let e = orchestration_model::EngineLine {
+        engine: EngineName::new("an-engine").unwrap(),
+        line: orchestration_model::Line::new("-").unwrap(),
+    };
+    let (flow, _) = store
+        .make_core_flow(&NewCoreFlow {
+            engine: e.clone(),
+            timeout_secs: 3600,
+        })
+        .await
+        .unwrap();
+    assert_eq!(flow.on_interrupt, None, "no rule of its own");
+    let run = NewRun {
+        flow_id: flow.id.clone(),
+        engine: flow.engine.clone(),
+        kind: "extract".into(),
+        cluster: None,
+        trigger: Trigger::Manual("core".into()),
+        fire_at: None,
+        parameters: flow.parameters.clone(),
+        timeout_secs: flow.timeout_secs,
+        lock_name: None,
+        slot_pool: None,
+        queued_at: now,
+    };
+    let first = store.enqueue(&run).await.unwrap().unwrap();
+    let cut_off = |lease: &str| Finish {
+        lease: lease.into(),
+        state: FinalState::Failed,
+        counts: Default::default(),
+        error_class: Some("trino_unavailable".into()),
+        interruption: Some(Interruption::Dependency),
+    };
+    assert_eq!(
+        claim(&store, "l1", now).await.as_deref(),
+        Some(first.as_str())
+    );
+    let ended = now + Duration::seconds(10);
+    store.finish(&first, &cut_off("l1"), ended).await.unwrap();
+
+    let (run_id, cut) = store.interrupted(ended, true).await.unwrap().remove(0);
+    assert_eq!(run_id, first);
+    assert_eq!(cut.on_interrupt, OnInterrupt::Continue, "the core's flow");
+    assert_eq!(cut.first_cut_at, ended);
+    let r = retry(&cut, ended).expect("repeated");
+    assert!(r.resume);
+    let second = store.queue_retry(&first, &r, ended).await.unwrap().unwrap();
+
+    let at2 = r.not_before + Duration::seconds(1);
+    assert_eq!(
+        claim(&store, "l2", at2).await.as_deref(),
+        Some(second.as_str())
+    );
+    let ended2 = at2 + Duration::seconds(5);
+    store.finish(&second, &cut_off("l2"), ended2).await.unwrap();
+    let (run_id, cut) = store.interrupted(ended2, true).await.unwrap().remove(0);
+    assert_eq!(run_id, second);
+    assert_eq!(cut.attempt, 2);
+    assert_eq!(cut.first_cut_at, ended, "the line's first cut");
+    let r = retry(&cut, ended2).expect("still within its window");
+    assert_eq!(r.attempt, 3);
+
+    // A failure of the job itself is not repeated, the core's flow or not.
+    let third = store
+        .queue_retry(&second, &r, ended2)
+        .await
+        .unwrap()
+        .unwrap();
+    let at3 = r.not_before + Duration::seconds(1);
+    assert_eq!(
+        claim(&store, "l3", at3).await.as_deref(),
+        Some(third.as_str())
+    );
+    let failed = Finish {
+        error_class: Some("type_mismatch".into()),
+        interruption: None,
+        ..cut_off("l3")
+    };
+    store.finish(&third, &failed, at3).await.unwrap();
+    assert!(store.interrupted(at3, true).await.unwrap().is_empty());
 }
 
 #[tokio::test]

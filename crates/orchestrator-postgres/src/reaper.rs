@@ -43,10 +43,27 @@ impl PgStore {
         now: DateTime<Utc>,
         runner_fences: bool,
     ) -> Result<Vec<(String, Interrupted)>, StoreError> {
+        // The core's flow (its schedules' and jobs' chains) continues an
+        // interrupted run unless it was given a rule of its own: its jobs
+        // undo an earlier attempt and resume where it was (the engines'
+        // contract), so a Trino or core restart does not leave a cut
+        // failed. Any other flow without a rule follows the installation.
+        // `first_cut_at`: when the first run of the line ended, where a
+        // dependency's window starts.
         let rows = sqlx::query(
             "SELECT r.id::text, r.interruption, r.attempt, r.finished_at, f.enabled,
-                    COALESCE(f.on_interrupt, (SELECT s.on_interrupt FROM settings s)) AS rule
-               FROM runs r JOIN flows f ON f.id = r.flow_id
+                    COALESCE(f.on_interrupt,
+                             CASE WHEN f.id = s.core_flow_id THEN 'continue' END,
+                             s.on_interrupt) AS rule,
+                    COALESCE((WITH RECURSIVE line AS (
+                                  SELECT p.id, p.retry_of, p.finished_at
+                                    FROM runs p WHERE p.id = r.retry_of
+                                  UNION ALL
+                                  SELECT p.id, p.retry_of, p.finished_at
+                                    FROM runs p JOIN line l ON p.id = l.retry_of)
+                              SELECT l.finished_at FROM line l WHERE l.retry_of IS NULL),
+                             r.finished_at) AS first_cut_at
+               FROM runs r JOIN flows f ON f.id = r.flow_id CROSS JOIN settings s
               WHERE r.state IN ('failed', 'lost') AND r.interruption IS NOT NULL
                 AND r.finished_at > $1
                 AND NOT EXISTS (SELECT 1 FROM runs x WHERE x.retry_of = r.id)
@@ -69,6 +86,7 @@ impl PgStore {
                         interruption,
                         attempt,
                         finished_at: r.try_get("finished_at")?,
+                        first_cut_at: r.try_get("first_cut_at")?,
                         on_interrupt,
                         flow_enabled: r.try_get("enabled")?,
                         runner_fences,

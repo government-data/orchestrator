@@ -164,6 +164,21 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     network_mode: "service:coordinator"
+    # Recreated or restarted with coordinator by compose (`up`, `restart`): a
+    # proxy left in the old container's network namespace answers its own
+    # ping while Trino, in the new one, finds nothing on 127.0.0.1:9000.
+    # When coordinator is restarted outside compose, the proxy's watcher sees its
+    # namespace without the container's interfaces and stops it, and Docker
+    # starts it again in the new one (proxy/entrypoint.sh). `up` naming
+    # coordinator alone recreates it without the proxy, which then stops (an
+    # error line: the errors alert) and cannot start again: whatever
+    # recreates coordinator names lake-proxy too, or runs `up` on the whole
+    # project, which recreates it. (Not in Trino's healthcheck: `up --wait`
+    # would refuse the stale unhealthy Trino before the proxy came back.)
+    depends_on:
+      coordinator:
+        condition: service_started
+        restart: true
     init: true
     # proxy/entrypoint.sh: Traefik on a copy of proxy/dynamic.yml, copied
     # again when the machine's certificate is renewed.
@@ -188,7 +203,8 @@ services:
     tmpfs:
       - /run/qd-proxy:uid=1000,gid=1000,mode=0700
     healthcheck:
-      # Traefik answers, and the routes were copied again for the
+      # The namespace is still coordinator's (an interface besides the
+      # loopback), Traefik answers, and the routes were copied again for the
       # certificate in use by a live watcher (proxy/entrypoint.sh health,
       # its copy in the tmpfs: ./proxy may be gone under a running
       # container).
