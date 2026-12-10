@@ -3,7 +3,9 @@ name: CI
 # On every pull request, on main, every week and on a manual run: the secret
 # scan, the Rust workspace (format, file sizes, lint, tests), its
 # dependencies, the orchestrator's web (types, tests, build, audit), and the
-# gate `ci` that the other jobs feed. Public
+# gate `ci` that the other jobs feed. On main, every week and on a manual run
+# also both modules' images, built as a release builds them and scanned
+# (sdk decision 0031), outside the gate. Public
 # repository: GitHub-hosted runners only, read-only token, no AWS
 # credentials.
 
@@ -11,7 +13,8 @@ on:
   pull_request:
   push:
     branches: [main]
-  # Weekly: a vulnerability disclosed against an unchanged dependency.
+  # Weekly: a vulnerability disclosed against an unchanged dependency or
+  # base image.
   schedule:
     - cron: "0 6 * * 1" # Mondays 06:00 UTC
   workflow_dispatch:
@@ -123,6 +126,37 @@ jobs:
           tool: cargo-deny
       - name: cargo-deny
         run: cargo deny check advisories sources
+
+  # Each module's image, built as release.yml builds it (not pushed), then
+  # its vulnerability scan (sdk decision 0031): CRITICAL fails; exceptions
+  # with a statement and an expiry in .trivyignore.yaml. The release's
+  # publication scans the pushed images again (`qsdk publish`).
+  images:
+    if: ${{ github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [orchestrator, engine-trino]
+    steps:
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc "$RUNNER_TOOL_CACHE"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build the image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: modules/${{ matrix.module }}/Dockerfile
+          push: false
+          provenance: false
+          sbom: false
+          tags: qd-${{ matrix.module }}:${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/qd-${{ matrix.module }}.tar
+      - name: Scan the image
+        run: .github/scan-image.sh "${{ runner.temp }}/qd-${{ matrix.module }}.tar"
 
   # The one check to require: green when every job passed.
   ci:
