@@ -200,6 +200,25 @@ impl<'a> Locks<'a> {
     }
 }
 
+impl Locks<'_> {
+    /// Statement `i` failed: the lock it holds is given back now, wherever
+    /// it is in its stretch, so a statement beside it that waits for the
+    /// same table does not wait for ever (the run ends only once every
+    /// statement under way has).
+    pub(crate) async fn release(&self, i: usize) {
+        let Some((first, _, name)) = self.stretch.get(i).cloned().flatten() else {
+            return;
+        };
+        let Some(guard) = lock(&self.guards).remove(&first) else {
+            return;
+        };
+        if lock(&self.held).contains(&name) && self.ctx.unlock(&name).await.is_ok() {
+            lock(&self.held).remove(&name);
+        }
+        drop(guard);
+    }
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }

@@ -93,6 +93,20 @@ impl Queries {
     }
 }
 
+/// The error of a statement that got its lock after another failed: it
+/// started nothing, so it is not the run's failure.
+const NOT_STARTED: &str = "not_started";
+
+/// Statement `i` failed (or started nothing): the run stops starting
+/// statements and `i`'s lock is given back, so one beside it that waits for
+/// that table ends too.
+async fn stop(shared: &Shared<'_, '_>, i: usize) {
+    shared
+        .stopped
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    shared.locks.release(i).await;
+}
+
 /// What every statement of the run shares while it runs.
 struct Shared<'s, 't> {
     job: &'s str,
@@ -103,6 +117,9 @@ struct Shared<'s, 't> {
     /// The run's own share of the runner's slots: at most this many of its
     /// statements wait for one.
     own: Semaphore,
+    /// A statement failed: one that gets its lock after that starts
+    /// nothing.
+    stopped: std::sync::atomic::AtomicBool,
 }
 
 impl<C: Core, T: Trino> TrinoEngine<C, T> {
@@ -142,6 +159,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             locks,
             queries: Queries::default(),
             own: Semaphore::new(self.statement_slots()),
+            stopped: std::sync::atomic::AtomicBool::new(false),
         };
         let shared = &shared;
         let mut running = Running { list: Vec::new() };
@@ -204,10 +222,11 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             let answer = match ran {
                 Ok(a) => a,
                 Err((o, message)) => {
-                    if failure.is_none() {
+                    if failure.is_none() && o.error_class.as_deref() != Some(NOT_STARTED) {
                         trail.message = message;
                         failure = Some(failed(trail, st, o));
                     }
+                    stop(shared, i).await;
                     continue;
                 }
             };
@@ -220,6 +239,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 if failure.is_none() {
                     failure = Some(failed(trail, st, Outcome::failed("unexpected_answer")));
                 }
+                stop(shared, i).await;
                 continue;
             };
             written += n;
@@ -227,6 +247,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 if failure.is_none() {
                     failure = Some(failed(trail, st, o));
                 }
+                stop(shared, i).await;
                 continue;
             }
             if matches!(st.expects, Expects::Domains { .. }) {
@@ -245,6 +266,7 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 if failure.is_none() {
                     failure = Some(failed(trail, st, o));
                 }
+                stop(shared, i).await;
                 continue;
             }
             trail.done(&st.id, &st.expects, &answer.rows);
@@ -294,6 +316,11 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         // The lock first: a statement holding a slot never waits for one.
         if let Err(o) = shared.locks.before(i).await {
             return (i, Err((o, None)), Duration::ZERO);
+        }
+        // A statement beside it failed while it waited: nothing more starts.
+        if shared.stopped.load(std::sync::atomic::Ordering::SeqCst) {
+            shared.locks.release(i).await;
+            return (i, Err((Outcome::failed(NOT_STARTED), None)), Duration::ZERO);
         }
         // After the lock: waiting for one uses a token's time.
         let token = {
