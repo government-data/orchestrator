@@ -36,6 +36,13 @@
 # Trino's container as it is now (compose recreates it with Trino:
 # `depends_on` with `restart: true`). `entrypoint.sh health` fails meanwhile.
 #
+# Once the lake moved into pools (core decision 0110) the agent writes
+# into the container's hosts a name per serving pool node (qd-lake-n1,
+# qd-lake-n2, …; HOSTS). The routes then carry a server per name, each
+# health-checked at the gate's /health (QD_PROXY_HEALTH_EVERY), in place of
+# the one gate; the watcher writes them again when those names change, as
+# for a renewal. Without such names, the one gate as before.
+#
 # Its lines are JSON, as Traefik's (sdk decision 0027): time, level, msg.
 # The watcher is detached (a child of the container's init, `init: true`).
 set -eu
@@ -50,6 +57,8 @@ LIMIT=${QD_PROXY_FAIL_LIMIT:-10}
 KEPT=$DYN/routes.yml.in
 STALE=$DYN/stale
 PIDFILE=$DYN/watcher.pid
+HOSTS=${QD_PROXY_HOSTS:-/etc/hosts}
+HEALTH_EVERY=${QD_PROXY_HEALTH_EVERY:-5s}
 # What the watcher stops: the container's init (tests name another).
 STOP=${QD_PROXY_STOP_PID:-1}
 
@@ -77,18 +86,49 @@ if [ "${1:-}" = health ]; then
 fi
 
 present() { [ -s "$SRC/ca.crt" ] && [ -s "$SRC/machine.pem" ]; }
-# What the agent's files are now. Never printed.
-fingerprint() { cat "$SRC/ca.crt" "$SRC/machine.pem" 2>/dev/null | sha256sum | cut -d' ' -f1; }
+# The lake's serving pool nodes' names in the hosts, in order: qd-lake-n1 …
+slots() {
+  grep -oE '(^|[[:space:]])qd-lake-n[0-9]+([[:space:]]|$)' "$HOSTS" 2>/dev/null |
+    tr -d ' \t' | sort -u -t n -k2,2n
+}
+# What the agent's files and the lake's nodes are now. Never printed.
+fingerprint() { { cat "$SRC/ca.crt" "$SRC/machine.pem" 2>/dev/null; slots; } | sha256sum | cut -d' ' -f1; }
+
+# The routes as they are to be read: with the pools' nodes, a server per
+# node, health-checked, in place of the one gate's.
+render() {
+  names=$(slots)
+  if [ -z "$names" ]; then
+    cat "$1"
+    return
+  fi
+  awk -v names="$names" -v every="$HEALTH_EVERY" '
+    /^ *- url: .https:\/\/\{\{ env "QD_LAKE_GATE" \}\}.$/ {
+      pad = $0; sub(/-.*/, "", pad)
+      n = split(names, list, "\n")
+      for (i = 1; i <= n; i++) printf "%s- url: \"https://%s:443\"\n", pad, list[i]
+      next
+    }
+    /^ *servers:$/ && !done {
+      pad = $0; sub(/servers:.*/, "", pad)
+      printf "%shealthCheck:\n%s  path: /health\n%s  interval: %s\n%s  timeout: 3s\n", pad, pad, pad, every, pad
+      done = 1
+    }
+    { print }
+  ' "$1"
+}
 
 # The routes, aside then renamed: from the mount, else the copy kept at the
 # start. Prints why the mount could not be read, if it could not.
 write() {
-  if why=$(cp "$ROUTES" "$DYN/.dynamic.yml.new" 2>&1); then
-    cp "$DYN/.dynamic.yml.new" "$KEPT.new" 2>/dev/null && mv -f "$KEPT.new" "$KEPT"
+  if why=$(cp "$ROUTES" "$DYN/.routes.yml.new" 2>&1); then
+    cp "$DYN/.routes.yml.new" "$KEPT.new" 2>/dev/null && mv -f "$KEPT.new" "$KEPT"
   else
     printf '%s' "$why"
-    cp "$KEPT" "$DYN/.dynamic.yml.new" 2>/dev/null || return 1
+    cp "$KEPT" "$DYN/.routes.yml.new" 2>/dev/null || return 1
   fi
+  render "$DYN/.routes.yml.new" >"$DYN/.dynamic.yml.new" || return 1
+  rm -f "$DYN/.routes.yml.new"
   mv -f "$DYN/.dynamic.yml.new" "$DYN/dynamic.yml"
 }
 
@@ -122,7 +162,7 @@ watch() {
       rm -f "$STALE"
       current=$now
       failed=0
-      log info "the renewed certificate is read again"
+      log info "the renewed certificate or the lake's nodes read again (nodes: $(slots | tr '\n' ' '))"
       continue
     fi
     failed=$((failed + 1))
