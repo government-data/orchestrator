@@ -231,6 +231,44 @@ async fn a_failure_lets_the_others_end_and_starts_nothing_more() {
     );
 }
 
+/// Seen on the dev VMs (2026-12-14): a statement that failed kept its
+/// table's lock, a statement beside it waited for that lock for ever and
+/// the run never ended. The failed statement gives its lock back; one that
+/// got a lock after the failure starts nothing.
+#[tokio::test]
+async fn a_failure_gives_its_lock_back_and_the_run_ends() {
+    let locked = |id: &str, sql: &str| {
+        let mut st = beside(id, sql, &[]);
+        st["lock"] = json!(RESULTS);
+        st
+    };
+    let p = bundle(json!([
+        locked("a", "INSERT results a"),
+        locked("b", "INSERT results b"),
+        beside("c", "INSERT c", &[]),
+    ]));
+    let (runner, fake, slow, _) = setup(p, 4);
+    script(&slow, &["INSERT results b", "INSERT c"]);
+    slow.trino
+        .on("INSERT results a", vec![Script::Fail("TABLE_NOT_FOUND")]);
+    let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
+    drive(&runner).await;
+    assert_eq!(fake.run(&run).unwrap().state, RunState::Failed);
+    let ran: Vec<String> = slow
+        .clock
+        .lock()
+        .unwrap()
+        .spans
+        .iter()
+        .map(|s| s.0.clone())
+        .collect();
+    assert!(
+        !ran.contains(&"INSERT results b".to_string()),
+        "b waited for a's lock and started nothing after the failure: {ran:?}"
+    );
+    assert_eq!(fake.lock_holder(RESULTS), None);
+}
+
 fn resumed(p: Value, done: usize) -> (Tested, FakeOrchestrator, Slow, String) {
     let (runner, fake, slow, _) = setup(p, 4);
     let resume = Resume {
