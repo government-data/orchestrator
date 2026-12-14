@@ -113,7 +113,7 @@ async fn an_expired_lease_is_lost_and_repeated_once() {
     assert!(r.attempt < MAX_ATTEMPTS);
 }
 
-/// A run of the core's flow cut because Trino (or the core) did not
+/// A run of the core's flow cut because the engine (or the core) did not
 /// answer: the flow has no rule of its own, the installation's is `none`,
 /// and still it continues, attempt after attempt, its window counted from
 /// the line's first cut.
@@ -156,7 +156,7 @@ async fn the_core_s_run_cut_by_a_dependency_continues() {
         lease: lease.into(),
         state: FinalState::Failed,
         counts: Default::default(),
-        error_class: Some("trino_unavailable".into()),
+        error_class: Some("engine_unavailable".into()),
         interruption: Some(Interruption::Dependency),
     };
     assert_eq!(

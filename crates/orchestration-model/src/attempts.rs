@@ -7,12 +7,12 @@
 //! most [`MAX_ATTEMPTS`] counting the first, after a growing delay.
 //!
 //! A run cut because a service it needs did not answer
-//! ([`Interruption::Dependency`]: Trino restarting, the core restarting) is
+//! ([`Interruption::Dependency`]: the engine restarting, the core restarting) is
 //! repeated for longer: while its line is younger than
 //! [`DEPENDENCY_WINDOW_MINUTES`] from its first cut, up to
 //! [`DEPENDENCY_MAX_ATTEMPTS`], every [`dependency_delay`] (30 s doubling up
 //! to 5 minutes), so that a restart of a few minutes does not leave a cut
-//! failed. A failure of the job itself (a statement Trino refused, a type
+//! failed. A failure of the job itself (a statement the engine refused, a type
 //! that changed) is not an interruption and is never repeated.
 
 use chrono::{DateTime, Duration, Utc};
@@ -140,7 +140,7 @@ pub fn retry_delay(attempt: u32) -> Duration {
 }
 
 /// How long after its line's first cut a run cut by a dependency is still
-/// repeated: a Trino or core restart (a machine joining, an update) takes
+/// repeated: an engine or core restart (a machine joining, an update) takes
 /// a few minutes.
 pub const DEPENDENCY_WINDOW_MINUTES: i64 = 30;
 
@@ -341,7 +341,7 @@ mod tests {
 
     #[test]
     fn a_dependency_is_waited_for_within_its_window() {
-        // A Trino restart: every attempt cut again at once, a few seconds
+        // An engine restart: every attempt cut again at once, a few seconds
         // after it was handed out, until the window is spent.
         let first = at("2026-11-25T10:00:00Z");
         let mut run = Interrupted {
