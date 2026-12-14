@@ -46,7 +46,7 @@ impl PgStore {
         // The core's flow (its schedules' and jobs' chains) continues an
         // interrupted run unless it was given a rule of its own: its jobs
         // undo an earlier attempt and resume where it was (the engines'
-        // contract), so a Trino or core restart does not leave a cut
+        // contract), so an engine or core restart does not leave a cut
         // failed. Any other flow without a rule follows the installation.
         // `first_cut_at`: when the first run of the line ended, where a
         // dependency's window starts.
