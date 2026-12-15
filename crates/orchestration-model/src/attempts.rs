@@ -5,6 +5,15 @@
 //! Its flow's [`OnInterrupt`] says whether it is repeated; a repetition is a
 //! new run that points at the one it repeats and carries its attempt, at
 //! most [`MAX_ATTEMPTS`] counting the first, after a growing delay.
+//!
+//! A run cut because a service it needs did not answer
+//! ([`Interruption::Dependency`]: the engine restarting, the core restarting) is
+//! repeated for longer: while its line is younger than
+//! [`DEPENDENCY_WINDOW_MINUTES`] from its first cut, up to
+//! [`DEPENDENCY_MAX_ATTEMPTS`], every [`dependency_delay`] (30 s doubling up
+//! to 5 minutes), so that a restart of a few minutes does not leave a cut
+//! failed. A failure of the job itself (a statement the engine refused, a type
+//! that changed) is not an interruption and is never repeated.
 
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
@@ -130,6 +139,26 @@ pub fn retry_delay(attempt: u32) -> Duration {
     Duration::seconds(secs.min(RETRY_MAX_DELAY_SECS))
 }
 
+/// How long after its line's first cut a run cut by a dependency is still
+/// repeated: an engine or core restart (a machine joining, an update) takes
+/// a few minutes.
+pub const DEPENDENCY_WINDOW_MINUTES: i64 = 30;
+
+/// The most attempts of a run cut by a dependency, counting the first.
+pub const DEPENDENCY_MAX_ATTEMPTS: u32 = 12;
+
+/// The longest delay before repeating a run cut by a dependency.
+pub const DEPENDENCY_MAX_DELAY_SECS: i64 = 300;
+
+/// The delay before attempt `attempt + 1` of a run cut by a dependency at
+/// attempt `attempt`: 30 s, 60 s, 120 s, 240 s, then every 5 minutes.
+#[must_use]
+pub fn dependency_delay(attempt: u32) -> Duration {
+    let doublings = attempt.saturating_sub(1).min(16);
+    let secs = RETRY_FIRST_DELAY_SECS.saturating_mul(1 << doublings);
+    Duration::seconds(secs.min(DEPENDENCY_MAX_DELAY_SECS))
+}
+
 /// An interrupted run, as the retry rule reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Interrupted {
@@ -137,6 +166,9 @@ pub struct Interrupted {
     /// The attempt that was cut (the first is 1).
     pub attempt: u32,
     pub finished_at: DateTime<Utc>,
+    /// When the first run of its line ended (its own end for a first
+    /// attempt): where a dependency's window starts.
+    pub first_cut_at: DateTime<Utc>,
     /// The flow's own rule, or the installation's when it has none.
     pub on_interrupt: OnInterrupt,
     /// Whether the flow is enabled now.
@@ -160,21 +192,33 @@ pub struct Retry {
 /// Whether `run` is repeated, seen at `now`, and how. A run cut for a low
 /// disk is repeated on another runner whatever its flow says; any other is
 /// repeated when its flow asks for it, the engine is known to have stopped,
-/// attempts are left and it is not too old.
+/// attempts are left and it is not too old. A run cut by a dependency has
+/// attempts left while its line is within [`DEPENDENCY_WINDOW_MINUTES`] of
+/// its first cut, up to [`DEPENDENCY_MAX_ATTEMPTS`]; any other, up to
+/// [`MAX_ATTEMPTS`].
 #[must_use]
 pub fn retry(run: &Interrupted, now: DateTime<Utc>) -> Option<Retry> {
     let wanted = match run.interruption {
         Interruption::LowDisk => true,
         _ => run.on_interrupt != OnInterrupt::None,
     };
+    let dependency = run.interruption == Interruption::Dependency;
+    let (attempts_left, delay) = if dependency {
+        let delay = dependency_delay(run.attempt);
+        let within = run.finished_at + delay - run.first_cut_at
+            <= Duration::minutes(DEPENDENCY_WINDOW_MINUTES);
+        (within && run.attempt < DEPENDENCY_MAX_ATTEMPTS, delay)
+    } else {
+        (run.attempt < MAX_ATTEMPTS, retry_delay(run.attempt))
+    };
     let eligible = wanted
         && run.flow_enabled
         && run.interruption.engine_stopped(run.runner_fences)
-        && run.attempt < MAX_ATTEMPTS
+        && attempts_left
         && now - run.finished_at < Duration::hours(RETRY_MAX_AGE_HOURS);
     eligible.then(|| Retry {
         attempt: run.attempt + 1,
-        not_before: run.finished_at + retry_delay(run.attempt),
+        not_before: run.finished_at + delay,
         resume: run.on_interrupt == OnInterrupt::Continue,
     })
 }
@@ -192,6 +236,7 @@ mod tests {
             interruption,
             attempt,
             finished_at: at("2026-11-25T10:00:00Z"),
+            first_cut_at: at("2026-11-25T10:00:00Z"),
             on_interrupt: on,
             flow_enabled: true,
             runner_fences: false,
@@ -284,6 +329,68 @@ mod tests {
         assert_eq!(retry(&cut_off, now).map(|r| r.attempt), Some(2));
         let told = cut(Interruption::Dependency, 1, OnInterrupt::None);
         assert_eq!(retry(&told, now), None);
+    }
+
+    #[test]
+    fn the_dependency_delay_doubles_up_to_five_minutes() {
+        assert_eq!(dependency_delay(1), Duration::seconds(30));
+        assert_eq!(dependency_delay(4), Duration::seconds(240));
+        assert_eq!(dependency_delay(5), Duration::seconds(300));
+        assert_eq!(dependency_delay(u32::MAX), Duration::seconds(300));
+    }
+
+    #[test]
+    fn a_dependency_is_waited_for_within_its_window() {
+        // An engine restart: every attempt cut again at once, a few seconds
+        // after it was handed out, until the window is spent.
+        let first = at("2026-11-25T10:00:00Z");
+        let mut run = Interrupted {
+            first_cut_at: first,
+            ..cut(Interruption::Dependency, 1, OnInterrupt::Continue)
+        };
+        let mut attempts = vec![];
+        while let Some(r) = retry(&run, run.finished_at) {
+            assert!(r.resume, "the flow continues");
+            assert!(r.not_before - first <= Duration::minutes(DEPENDENCY_WINDOW_MINUTES));
+            attempts.push((r.not_before - first).num_seconds());
+            run.attempt = r.attempt;
+            run.finished_at = r.not_before + Duration::seconds(5);
+        }
+        assert!(
+            attempts.len() > usize::try_from(MAX_ATTEMPTS).unwrap(),
+            "more than any other interruption: {attempts:?}"
+        );
+        let last = *attempts.last().unwrap();
+        assert!(last > 20 * 60, "it waits most of the window: {attempts:?}");
+        assert_eq!(
+            attempts[..3],
+            [30, 95, 220],
+            "30 s, 60 s, 120 s after each cut"
+        );
+    }
+
+    #[test]
+    fn a_dependency_s_window_and_attempts_end() {
+        let first = at("2026-11-25T10:00:00Z");
+        let late = Interrupted {
+            first_cut_at: first,
+            finished_at: first + Duration::minutes(26),
+            ..cut(Interruption::Dependency, 6, OnInterrupt::Repeat)
+        };
+        assert_eq!(retry(&late, late.finished_at), None, "past the window");
+        let soon = Interrupted {
+            finished_at: first + Duration::minutes(20),
+            ..late.clone()
+        };
+        assert_eq!(retry(&soon, soon.finished_at).map(|r| r.attempt), Some(7));
+        let spent = Interrupted {
+            attempt: DEPENDENCY_MAX_ATTEMPTS,
+            ..soon
+        };
+        assert_eq!(retry(&spent, spent.finished_at), None, "no attempts left");
+        // Any other interruption keeps its three attempts.
+        let system = cut(Interruption::System, MAX_ATTEMPTS, OnInterrupt::Repeat);
+        assert_eq!(retry(&system, system.finished_at), None);
     }
 
     #[test]

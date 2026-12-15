@@ -10,6 +10,7 @@ http:
       entryPoints: [lake]
       rule: "PathPrefix(`/`)"
       service: lake
+      middlewares: [lake-retry]
     # Trino's Iceberg client asks for a view of every table's name before
     # loading it: a 404 there is its expected answer, not a failure (sdk
     # decision 0027, point 5). Its own router, without access log.
@@ -17,12 +18,26 @@ http:
       entryPoints: [lake]
       rule: "(Method(`GET`) || Method(`HEAD`)) && PathRegexp(`^/iceberg/v1/[^/]+/namespaces/[^/]+/views/[^/]+$`)"
       service: lake
+      middlewares: [lake-retry]
       observability:
         accessLogs: false
+  middlewares:
+    # A gate that cannot be reached (connection refused or timed out before
+    # anything was sent) is tried again on another server: a pool node going
+    # away costs no failed statement.
+    lake-retry:
+      retry:
+        attempts: 3
+        initialInterval: 100ms
   services:
     lake:
       loadBalancer:
         serversTransport: lake
+        # Once the lake moved into pools (core decision 0110) the agent's
+        # hosts name each serving node qd-lake-n1, qd-lake-n2, …:
+        # entrypoint.sh then puts a server per name here, each
+        # health-checked at the gate's /health, so a node that stops
+        # answering is left out within seconds. Before, the one gate.
         servers:
           - url: 'https://{{ env "QD_LAKE_GATE" }}'
   serversTransports:
@@ -32,3 +47,12 @@ http:
       certificates:
         - certFile: /run/qd-node/machine.pem
           keyFile: /run/qd-node/machine.pem
+      # A gate that stops answering (its machine gone: no reset, the
+      # socket just waits) fails the call instead of holding it until the
+      # kernel gives up (~15 min). Trino's own clients time out first
+      # (catalog 60 s, data files 30 s); this ends the proxy's side too.
+      # Answers start within the minute; a long body still streams.
+      forwardingTimeouts:
+        dialTimeout: 5s
+        responseHeaderTimeout: 90s
+        idleConnTimeout: 30s

@@ -108,8 +108,19 @@ impl<C: Clock> Scheduler<C> {
         tick.lost = count(lost.len());
         for (run, cut) in self.store.interrupted(now, RUNNERS_FENCE).await? {
             if let Some(r) = retry(&cut, now) {
-                if self.store.queue_retry(&run, &r, now).await?.is_some() {
+                if let Some(again) = self.store.queue_retry(&run, &r, now).await? {
                     tick.retried += 1;
+                    // A run cut, repeated: its chain stays open meanwhile,
+                    // so the cut fails only once the attempts are spent.
+                    tracing::info!(
+                        run = %run,
+                        retry = %again,
+                        attempt = r.attempt,
+                        interruption = cut.interruption.as_str(),
+                        not_before = %r.not_before,
+                        resume = r.resume,
+                        "an interrupted run is repeated"
+                    );
                 }
             }
         }

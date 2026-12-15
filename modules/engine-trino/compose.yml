@@ -42,7 +42,10 @@
 # QD_LAKE_WAREHOUSE (the platform's warehouse, as the core hands a role it),
 # QD_OIDC_MACHINE_CLIENT_ID (the module's machine client; its secret is
 # the agent's oidc-machine-secret file).
-# Optional: TRINO_TIER (s), TRINO_WORKERS, RUNNER_CONCURRENCY (1).
+# Optional: TRINO_TIER (auto: S on one node, `cluster` with Trino workers,
+# counted from the core's machines; or xs, s, m, l), TRINO_WORKERS (their
+# count, instead of the core's), RUNNER_CONCURRENCY (auto: 1 on one node,
+# the rules pool plus the extract jobs with workers).
 #
 # The lake user's keys are the fixed role-secret names of query engines,
 # lake-query-engine-access-key and lake-query-engine-secret-key (rulings 51
@@ -105,6 +108,13 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     entrypoint: ["/etc/trino-module/entrypoint.sh"]
+    # Its metrics: Trino's /metrics on the plain-HTTP port, never published,
+    # scraped by the machine's Alloy at the container's address with the
+    # Trino profile (the names it asks for); the request is Trino's
+    # read-only management user (trino/etc/config.properties).
+    labels:
+      - "qd.metrics.port=8090"
+      - "qd.metrics.profile=trino"
     networks:
       engine:
         aliases: ["trino.${QD_CORE_NAME:?}"]
@@ -114,9 +124,15 @@ services:
     sysctls:
       net.ipv4.ip_unprivileged_port_start: 443
     stop_grace_period: 2m
-    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key, trino-events-secret]
+    # oidc-machine-secret: the core's live machines, to size it by the
+    # Trino workers (entrypoint.sh, TRINO_TIER auto).
+    secrets: [trino-shared-secret, lake-query-engine-access-key, lake-query-engine-secret-key, trino-events-secret, oidc-machine-secret]
     environment:
-      TRINO_TIER: ${TRINO_TIER:-s}
+      TRINO_TIER: ${TRINO_TIER:-auto}
+      TRINO_WORKERS: ${TRINO_WORKERS:-}
+      QD_CORE_URL: ${QD_CORE_URL:?}
+      QD_OIDC_ISSUER: ${QD_OIDC_ISSUER:?}
+      QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       TRINO_NODE_ID: coordinator
       TRINO_INTERNAL_ADDRESS: trino.${QD_CORE_NAME:?}
       TRINO_DISCOVERY_URI: https://trino.${QD_CORE_NAME:?}
@@ -148,6 +164,21 @@ services:
     restart: unless-stopped
     user: "1000:1000"
     network_mode: "service:coordinator"
+    # Recreated or restarted with coordinator by compose (`up`, `restart`): a
+    # proxy left in the old container's network namespace answers its own
+    # ping while Trino, in the new one, finds nothing on 127.0.0.1:9000.
+    # When coordinator is restarted outside compose, the proxy's watcher sees its
+    # namespace without the container's interfaces and stops it, and Docker
+    # starts it again in the new one (proxy/entrypoint.sh). `up` naming
+    # coordinator alone recreates it without the proxy, which then stops (an
+    # error line: the errors alert) and cannot start again: whatever
+    # recreates coordinator names lake-proxy too, or runs `up` on the whole
+    # project, which recreates it. (Not in Trino's healthcheck: `up --wait`
+    # would refuse the stale unhealthy Trino before the proxy came back.)
+    depends_on:
+      coordinator:
+        condition: service_started
+        restart: true
     init: true
     # proxy/entrypoint.sh: Traefik on a copy of proxy/dynamic.yml, copied
     # again when the machine's certificate is renewed.
@@ -172,7 +203,8 @@ services:
     tmpfs:
       - /run/qd-proxy:uid=1000,gid=1000,mode=0700
     healthcheck:
-      # Traefik answers, and the routes were copied again for the
+      # The namespace is still coordinator's (an interface besides the
+      # loopback), Traefik answers, and the routes were copied again for the
       # certificate in use by a live watcher (proxy/entrypoint.sh health,
       # its copy in the tmpfs: ./proxy may be gone under a running
       # container).
@@ -232,8 +264,9 @@ services:
       QD_OIDC_MACHINE_CLIENT_ID: ${QD_OIDC_MACHINE_CLIENT_ID:?}
       TRINO_URL: https://trino.${QD_CORE_NAME:?}
       TRINO_VERSION: "484"
-      TRINO_TIER: ${TRINO_TIER:-s}
-      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-1}
+      TRINO_TIER: ${TRINO_TIER:-auto}
+      TRINO_WORKERS: ${TRINO_WORKERS:-}
+      RUNNER_CONCURRENCY: ${RUNNER_CONCURRENCY:-}
       QD_METRICS_ADDR: 0.0.0.0:9464
       QD_METRICS_TLS_DIR: /run/qd-node
     extra_hosts: ["${QD_CORE_NAME:?}:host-gateway", "${QD_OIDC_HOST:?}:host-gateway"]

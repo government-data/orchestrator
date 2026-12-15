@@ -21,7 +21,11 @@ provides:
       properties:
         token-audience: trino
         endpoint: "https://trino.{core}"
-    # The coordinator workers join: its version is the Trino release.
+    # The coordinator workers join: its version is the Trino release this
+    # module ships (IMAGE_TRINO), declared here only. query-trino requires
+    # it exactly; `qsdk publish` and the agent (before applying) refuse a
+    # release where the two differ, naming both. The runners' TRINO_VERSION
+    # (compose.yml) is the same release (tests/trino_release.rs).
     - name: trino-cluster
       version: 484
       protocols: [trino-internal]

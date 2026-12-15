@@ -12,7 +12,7 @@
 
 : "${P:?set P to qo-verify-<name> before sourcing}"
 TRINO_IMAGE=${TRINO_IMAGE:-trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f}
-RUSTFS_IMAGE=${RUSTFS_IMAGE:-rustfs/rustfs:1.0.5}
+RUSTFS_IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
 WAREHOUSE=${WAREHOUSE:-qo-verify-warehouse}
 MODULE=$PWD/modules/engine-trino
 FAILED=0

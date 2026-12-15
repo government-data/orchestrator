@@ -14,11 +14,12 @@ use engine_port::{Claimed, Descriptor, LogStream, RunKind, PORT};
 use engine_runner::{Engine, EngineError, Outcome, Refused, RunContext, RunRef};
 use orchestration_model::{EngineName, Interruption, Line};
 use serde_json::{json, Value};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, Semaphore};
 
 use crate::bundle::{bundle_kid, Bundle, BundleRefused, Expects, Keys, RunAs, SignedBundle};
 use crate::domains::{NoResolver, Resolver};
-use crate::locks::{give_back, Locks};
+use crate::locks::{give_back, Locks, Tables};
+use crate::plan::Plan;
 use crate::ports::{Core, CoreError, JobRequest, Trino, TrinoUser};
 use crate::report::Trail;
 use crate::steps::Known;
@@ -92,6 +93,12 @@ pub struct TrinoEngine<C, T> {
     pub(crate) resolver: Arc<dyn Resolver>,
     /// How long a `domains` job's lookups may take together.
     pub(crate) dns_budget: Duration,
+    /// The rule statements Trino's `rules` group runs at once: every run's
+    /// statements that go there share these slots.
+    pub(crate) slots: Arc<Semaphore>,
+    slot_count: usize,
+    /// The tables' locks within the runner, shared by its runs.
+    tables: Arc<Tables>,
 }
 
 impl<C, T> std::fmt::Debug for TrinoEngine<C, T> {
@@ -149,7 +156,26 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             running: Mutex::new(HashMap::new()),
             resolver: Arc::new(NoResolver),
             dns_budget: crate::domains::BUDGET,
+            slots: Arc::new(Semaphore::new(concurrency.max(1) as usize)),
+            slot_count: concurrency.max(1) as usize,
+            tables: Arc::default(),
         }
+    }
+
+    /// The rule statements it hands Trino at once, across its runs: the
+    /// `rules` pool's size, which Trino's `rules` group admits (`R`). A
+    /// run's statements that may run side by side take turns for them.
+    #[must_use]
+    pub fn with_statements(mut self, slots: u32) -> Self {
+        let n = slots.max(1) as usize;
+        self.slots = Arc::new(Semaphore::new(n));
+        self.slot_count = n;
+        self
+    }
+
+    /// How many slots one run's statements may wait for at once.
+    pub(crate) fn statement_slots(&self) -> usize {
+        self.slot_count
     }
 
     /// The DNS a `domains` job asks.
@@ -240,16 +266,27 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
 
     /// The previous attempt's query, ended before anything runs again, so
     /// that two attempts never write one cut (point 6.2.3).
+    /// Statements side by side name every query under way (`id,id,…`).
     async fn end_previous(&self, run: &Claimed, token: &str) -> Result<(), Outcome> {
-        let Some(id) = run.resume.as_ref().and_then(|r| r.engine_ref.as_deref()) else {
+        let Some(ids) = run.resume.as_ref().and_then(|r| r.engine_ref.as_deref()) else {
             return Ok(());
         };
+        let mut left: Vec<&str> = ids.split(',').filter(|id| !id.is_empty()).collect();
         let start = tokio::time::Instant::now();
-        let _ = self.trino.kill(token, id).await;
+        for id in &left {
+            let _ = self.trino.kill(token, id).await;
+        }
         while start.elapsed() < KILL_WAIT {
-            if let Ok(true) = self.trino.ended(token, id).await {
+            let mut still = Vec::new();
+            for id in left {
+                if !matches!(self.trino.ended(token, id).await, Ok(true)) {
+                    still.push(id);
+                }
+            }
+            if still.is_empty() {
                 return Ok(());
             }
+            left = still;
             tokio::time::sleep(self.kill_poll).await;
         }
         Err(transient("previous_query_running"))
@@ -318,17 +355,34 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         } else {
             Known::parse(run.resume.as_ref().and_then(|r| r.last_detail.as_deref()))
         };
+        // Within statements side by side, some after `from` may have run.
+        let resumed = Plan::of(&bundle).map_or(from, |p| p.resume(&bundle, from));
+        let known = if resumed == 0 {
+            Known::default()
+        } else {
+            known
+        };
+        if resumed != from {
+            ctx.log(
+                LogStream::System,
+                &format!("statements side by side: resumed at statement {resumed}, not {from}"),
+            );
+        }
+        let from = resumed;
         let mut trail = Trail::default();
         let held = Arc::default();
-        let mut locks = Locks::new(&bundle, ctx, self.lock_wait, Arc::clone(&held));
+        let tables = Arc::clone(&self.tables);
+        let locks = Locks::new(&bundle, ctx, (self.lock_wait, tables), Arc::clone(&held));
         let outcome = tokio::select! {
-            o = self.statements(&bundle, (from, known, texts), &mut tokens, &mut locks, &mut trail) => o,
+            o = self.statements(&bundle, (from, known, texts), &mut tokens, &locks, &mut trail) => o,
             () = cancel.notified() => {
                 give_back(ctx, &held).await;
                 return Outcome::cancelled();
             }
         };
         give_back(ctx, &held).await;
+        drop(locks);
+        trail.in_order(&bundle);
         let Some(report) = trail.report(&signed.digest, &outcome) else {
             return outcome;
         };
@@ -401,14 +455,17 @@ impl<C: Core, T: Trino> Engine for TrinoEngine<C, T> {
             return Ok(());
         };
         cancel.notify_one();
-        match (&run.engine_ref, token.is_empty()) {
-            (Some(id), false) => self
-                .trino
+        let (Some(ids), false) = (&run.engine_ref, token.is_empty()) else {
+            return Ok(());
+        };
+        // Side by side, the reference names each query under way.
+        for id in ids.split(',').filter(|id| !id.is_empty()) {
+            self.trino
                 .kill(&token, id)
                 .await
-                .map_err(|f| EngineError(format!("kill: {}", f.kind))),
-            _ => Ok(()),
+                .map_err(|f| EngineError(format!("kill: {}", f.kind)))?;
         }
+        Ok(())
     }
 }
 

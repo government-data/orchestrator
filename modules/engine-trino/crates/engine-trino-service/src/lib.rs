@@ -83,6 +83,18 @@ pub struct HttpCore {
     tokens: std::sync::Arc<Mutex<BTreeMap<&'static str, (String, tokio::time::Instant)>>>,
 }
 
+/// The machines of role `trino-worker` in a `GET /v1/machines` answer
+/// (every machine not retired); `None` when it is not one.
+#[must_use]
+pub fn trino_workers_in(answer: &Value) -> Option<u32> {
+    let machines = answer["machines"].as_array()?;
+    let n = machines
+        .iter()
+        .filter(|m| m["role"] == "trino-worker")
+        .count();
+    u32::try_from(n).ok()
+}
+
 fn failed(what: &str, e: reqwest::Error) -> CoreError {
     CoreError::down(format!("{what}: {}", e.without_url()))
 }
@@ -139,6 +151,24 @@ impl HttpCore {
         let until = tokio::time::Instant::now() + std::time::Duration::from_secs(secs);
         held.insert(audience, (token.clone(), until));
         Ok(token)
+    }
+
+    /// How many of the core's live machines (`GET <core>/v1/machines`, `core`
+    /// its internal entry point ending in `/api`) are Trino workers; `None`
+    /// without an answer.
+    pub async fn trino_workers(&self, core: &str) -> Option<u32> {
+        let token = self.machine_token(JOBS_AUDIENCE).await.ok()?;
+        let res = self
+            .http
+            .get(format!("{}/v1/machines", core.trim_end_matches('/')))
+            .bearer_auth(token)
+            .send()
+            .await
+            .ok()?;
+        if !res.status().is_success() {
+            return None;
+        }
+        trino_workers_in(&res.json::<Value>().await.ok()?)
     }
 
     /// The core's answer `status` to `call` as an error. A 401 means the

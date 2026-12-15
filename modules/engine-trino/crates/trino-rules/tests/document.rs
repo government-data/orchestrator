@@ -125,6 +125,14 @@ fn catalogs_queries_sessions_functions_and_procedures() {
         "builtin"
     );
     assert_eq!(doc["procedures"], json!([{"privileges": []}]));
+    // The metrics scrape's fixed management user reads, never writes.
+    assert_eq!(
+        doc["system_information"],
+        json!([
+            {"user": "qd-admin", "allow": ["read", "write"]},
+            {"user": "qd-metrics", "allow": ["read"]},
+        ])
+    );
 }
 
 /// Quality decision 0108: a source's user runs its own catalog's
