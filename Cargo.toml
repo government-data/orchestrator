@@ -10,7 +10,7 @@ members = ["crates/*", "modules/*/crates/*"]
 edition = "2021"
 rust-version = "1.90"
 license = "MIT"
-authors = ["quality-data"]
+authors = ["government-data"]
 repository = "https://github.com/government-data/orchestrator"
 
 [workspace.dependencies]

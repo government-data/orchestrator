@@ -10,7 +10,7 @@ Each module is released by its own tag, pushed by a person:
 `orchestrator-v<version>` or `engine-trino-v<version>`, where the version is
 the one in `modules/<module>/module.yaml` at the tagged commit.
 `.github/workflows/release.yml` then pushes the module's image to ECR as
-`quality-data/<module>/<module>:<version>`, builds its package
+`government-data/<module>/<module>:<version>`, builds its package
 (`tools/package.sh <module> <version>`) and attaches it to the tag's GitHub
 release, with the image's digest and the package's SHA-256. Each module has
 its own publish role, named by the repository variable
