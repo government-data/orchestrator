@@ -6,7 +6,7 @@ name: Release
 # be the `version` of modules/<module>/module.yaml at the tagged commit (the
 # module's one version source). The module's own image
 # (modules/<module>/Dockerfile) is pushed to ECR as
-# quality-data/<module>/<module>:<version>, and its package is built, kept
+# government-data/<module>/<module>:<version>, and its package is built, kept
 # as the run's artifact and attached to the tag's GitHub release, with the
 # image's digest and the package's SHA-256 printed. The ECR tags are
 # immutable and builds are not reproducible, so if the version is already in
@@ -14,7 +14,7 @@ name: Release
 # pushed. A broken version is fixed by a new version.
 #
 # GitHub's OIDC token is exchanged for the module's own role
-# (`quality-data-publish-<module>`), which trusts only that module's tag
+# (`government-data-publish-<module>`), which trusts only that module's tag
 # prefix and may push only to that module's own image. The mirrored images
 # (engine-trino's trino and proxy) are never touched here: a person mirrors
 # them with quality-sdk's tools/mirror-image.sh. Nothing is written to S3:
@@ -84,7 +84,7 @@ jobs:
     env:
       MODULE: ${{ needs.version.outputs.module }}
       VERSION: ${{ needs.version.outputs.version }}
-      REPOSITORY: quality-data/${{ needs.version.outputs.module }}/${{ needs.version.outputs.module }}
+      REPOSITORY: government-data/${{ needs.version.outputs.module }}/${{ needs.version.outputs.module }}
       ROLE: ${{ vars[needs.version.outputs.role-variable] }}
       ROLE_VARIABLE: ${{ needs.version.outputs.role-variable }}
     steps:
@@ -158,7 +158,7 @@ jobs:
     env:
       MODULE: ${{ needs.version.outputs.module }}
       VERSION: ${{ needs.version.outputs.version }}
-      IMAGE: quality-data/${{ needs.version.outputs.module }}/${{ needs.version.outputs.module }}
+      IMAGE: government-data/${{ needs.version.outputs.module }}/${{ needs.version.outputs.module }}
       DIGEST: ${{ needs.push.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -2,9 +2,9 @@
 # the project `orchestrator` on the master server (decision 0011):
 #
 #   docker compose --project-name orchestrator \
-#     --project-directory /opt/quality-data/orchestrator/current \
-#     --file /opt/quality-data/orchestrator/current/compose.yml \
-#     --env-file /opt/quality-data/orchestrator/.env up -d --no-build --wait
+#     --project-directory /opt/government-data/orchestrator/current \
+#     --file /opt/government-data/orchestrator/current/compose.yml \
+#     --env-file /opt/government-data/orchestrator/.env up -d --no-build --wait
 #
 # One service, `server` (the `orchestrator` binary of this module's image,
 # Dockerfile, by digest as IMAGE_ORCHESTRATOR): the engine port and the
