@@ -58,6 +58,15 @@ pub struct NamedMachine {
 /// The machine named by the first (verified) certificate in `headers`;
 /// `None` without exactly one such header, or with anything else than an
 /// installation's machine subject.
+///
+/// Traefik encodes the whole line at once, so a separator inside a name
+/// reads as the line's own: the subject must be `O`, then an optional `OU`,
+/// then `CN`, each once and plain, in the order Traefik writes them, and
+/// its serial must follow it as `;SerialNumber="<digits>"` and then the end
+/// or the next certificate. A `,…=` or a `"` inside a name thus never makes
+/// a part of its own. (A subject crafted to imitate a whole later entry is
+/// beyond what the line can tell: the installation's CA issues only plain
+/// names.)
 #[must_use]
 pub fn named_machine(headers: &HeaderMap) -> Option<NamedMachine> {
     let mut values = headers.get_all(CLIENT_CERT_INFO).iter();
@@ -66,22 +75,34 @@ pub fn named_machine(headers: &HeaderMap) -> Option<NamedMachine> {
     };
     let decoded = percent_decode(value.to_str().ok()?.trim())?;
     let rest = decoded.strip_prefix("Subject=\"")?;
-    let (subject, _) = rest.split_once('"')?;
-    let (mut org, mut role, mut name) = (None, None, None);
-    for part in subject.split(',') {
-        let (key, value) = part.split_once('=')?;
-        let slot = match key {
-            "O" => &mut org,
-            "OU" => &mut role,
-            "CN" => &mut name,
-            _ => return None,
-        };
-        if slot.is_some() || value.is_empty() || !value.bytes().all(is_plain) {
-            return None;
-        }
-        *slot = Some(value.to_string());
+    let (subject, rest) = rest.split_once('"')?;
+    let rest = rest.strip_prefix(";SerialNumber=\"")?;
+    let (serial, rest) = rest.split_once('"')?;
+    let serial_ok = (1..=60).contains(&serial.len()) && serial.bytes().all(|b| b.is_ascii_digit());
+    if !serial_ok || !(rest.is_empty() || rest.starts_with(",Subject=\"")) {
+        return None;
     }
-    (org.as_deref() == Some(ORGANISATION)).then_some(())?;
+    let mut parts = subject.split(',').map(|p| p.split_once('='));
+    let mut next = parts.next();
+    let mut take = |key: &str| -> Option<Option<String>> {
+        match next {
+            Some(Some((k, v))) if k == key => {
+                if v.is_empty() || !v.bytes().all(is_plain) {
+                    return None;
+                }
+                next = parts.next();
+                Some(Some(v.to_string()))
+            }
+            _ => Some(None),
+        }
+    };
+    let org = take("O")?;
+    let role = take("OU")?;
+    let name = take("CN")?;
+    // Nothing else, nothing twice, nothing out of order.
+    if next.is_some() || org.as_deref() != Some(ORGANISATION) {
+        return None;
+    }
     Some(NamedMachine { role, name: name? })
 }
 
@@ -89,14 +110,17 @@ fn is_plain(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_')
 }
 
+/// `raw` with each `%` and the two hex digits after it as that byte; `None`
+/// if a `%` is not followed by two hex digits or the bytes are not UTF-8.
 fn percent_decode(raw: &str) -> Option<String> {
     let bytes = raw.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
     while i < bytes.len() {
         if bytes[i] == b'%' {
-            let hex = std::str::from_utf8(bytes.get(i + 1..i + 3)?).ok()?;
-            out.push(u8::from_str_radix(hex, 16).ok()?);
+            let hi = hex_digit(*bytes.get(i + 1)?)?;
+            let lo = hex_digit(*bytes.get(i + 2)?)?;
+            out.push(hi << 4 | lo);
             i += 3;
         } else {
             out.push(bytes[i]);
@@ -104,6 +128,16 @@ fn percent_decode(raw: &str) -> Option<String> {
         }
     }
     String::from_utf8(out).ok()
+}
+
+/// A hex digit's value (`u8::from_str_radix` would also take a sign).
+fn hex_digit(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -160,5 +194,122 @@ mod tests {
         assert_eq!(m, Some(Machine("master".into())));
         let no_role = "Subject%3D%22O%3Dqd%2CCN%3Dmaster%22%3BSerialNumber%3D%221%22";
         assert_eq!(CoreMachine.machine(&headers(&[no_role])).await, None);
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        /// Percent-encodes every byte but unreserved ones, as Go's
+        /// `url.QueryEscape` does for what Traefik passes (no spaces here).
+        fn encode(s: &str) -> String {
+            s.bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect()
+        }
+
+        /// The header Traefik writes for a leaf certificate (O, OU, CN in
+        /// that order) and the CA after it.
+        fn header(org: &str, role: Option<&str>, name: &str) -> String {
+            let mut subject = format!("O={org}");
+            if let Some(r) = role {
+                subject.push_str(&format!(",OU={r}"));
+            }
+            subject.push_str(&format!(",CN={name}"));
+            encode(&format!(
+                "Subject=\"{subject}\";SerialNumber=\"1\",Subject=\"O=qd,CN=ca\";SerialNumber=\"2\""
+            ))
+        }
+
+        fn read(value: &str) -> Option<NamedMachine> {
+            let value = HeaderValue::from_str(value).ok()?;
+            let mut h = HeaderMap::new();
+            h.append(CLIENT_CERT_INFO, value);
+            named_machine(&h)
+        }
+
+        /// A value of a subject: mostly plain, with the separators a
+        /// certificate's names could smuggle.
+        fn value() -> impl Strategy<Value = String> {
+            proptest::string::string_regex(
+                "[a-z0-9._=,%-]{1,16}|[a-z]{1,4}(,OU=app|,CN=master|,O=qd)[a-z,=]{0,6}",
+            )
+            .unwrap()
+        }
+
+        proptest! {
+            #[test]
+            fn decoding_takes_exactly_two_hex_digits(raw in "[ -~]{0,8}|[%+ 0-9a-fA-Fgz,\"=-]{0,16}") {
+                // Never panics, and agrees with a strict decoder.
+                let strict = {
+                    let b = raw.as_bytes();
+                    let mut out = Vec::new();
+                    let mut i = 0;
+                    let mut ok = true;
+                    while i < b.len() {
+                        if b[i] == b'%' {
+                            match (b.get(i + 1), b.get(i + 2)) {
+                                (Some(h), Some(l)) if h.is_ascii_hexdigit() && l.is_ascii_hexdigit() => {
+                                    let hex = std::str::from_utf8(&b[i + 1..i + 3]).unwrap();
+                                    out.push(u8::from_str_radix(hex, 16).unwrap());
+                                    i += 3;
+                                }
+                                _ => { ok = false; break; }
+                            }
+                        } else {
+                            out.push(b[i]);
+                            i += 1;
+                        }
+                    }
+                    if ok { String::from_utf8(out).ok() } else { None }
+                };
+                prop_assert_eq!(percent_decode(&raw), strict);
+            }
+
+            #[test]
+            fn decoding_undoes_encoding(s in "\\PC{0,24}") {
+                prop_assert_eq!(percent_decode(&encode(&s)), Some(s));
+            }
+
+            /// A certificate's names are read back as they are or not at
+            /// all: an encoded `,` or `=` inside one never makes a role or
+            /// a name of its own.
+            #[test]
+            fn no_name_smuggles_a_role(
+                role in proptest::option::of(value()),
+                name in value(),
+            ) {
+                let got = read(&header("qd", role.as_deref(), &name));
+                if let Some(m) = got {
+                    prop_assert_eq!(m.role, role);
+                    prop_assert_eq!(m.name, name);
+                }
+            }
+
+            /// A `"` inside a name ends nothing early: what follows it must
+            /// still be the header's own structure.
+            #[test]
+            fn a_quote_in_a_name_is_refused(
+                role in proptest::option::of("[a-z]{1,6}"),
+                head in "[a-z]{1,6}",
+                tail in "[a-z,=\"]{0,8}",
+            ) {
+                let name = format!("{head}\"{tail}");
+                prop_assert_eq!(read(&header("qd", role.as_deref(), &name)), None);
+            }
+        }
+
+        #[test]
+        fn a_non_canonical_escape_is_refused() {
+            for raw in ["%+1", "%-1", "%+F", "a%+2b", "%1", "%"] {
+                assert_eq!(percent_decode(raw), None, "{raw}");
+            }
+        }
     }
 }

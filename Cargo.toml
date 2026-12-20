@@ -73,6 +73,8 @@ sqlx = { version = "0.8", default-features = false, features = [
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = "0.1"
+# Property tests of the parsers and planners that guard what runs.
+proptest = { version = "1", default-features = false, features = ["std"] }
 # Ephemeral PostgreSQL containers for the integration tests.
 testcontainers = "0.27"
 testcontainers-modules = { version = "0.15", features = ["postgres"] }
