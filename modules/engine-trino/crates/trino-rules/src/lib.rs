@@ -12,6 +12,10 @@
 //!    grant (a report user also reads its tables' `$snapshots`; a
 //!    dataset's maintenance user also owns the tables of its own bronze
 //!    and silver schemas, to create and alter them);
+//!    A grant with masked columns (a console run whose asker may not see a
+//!    dataset's personal data, quality's ruling of 2026-12-20) carries
+//!    Trino's column masks, and is preceded by a refusal of the schema's
+//!    other `$` tables (`$files` keeps each column's bounds);
 //! 4. people: each grant on `gold` (`quality_gold` with its row filter, and
 //!    the silver schemas of the datasets the core says they may read);
 //! 5. `bi-superset`: gold's tables listed, no row read (`filter: false`);
@@ -62,8 +66,23 @@ pub struct Rows {
     pub values: Vec<String>,
 }
 
+/// A column whose values a grant hides: `column` as the table names it,
+/// and its type as the engine reported it, when known. Trino reads it
+/// through a column mask: a text column (`varchar`, `varchar(n)`) as `••••`
+/// and its last four characters (`••••` alone when it has four or fewer),
+/// as the console's own mask shows a value; any other or unknown type as
+/// `NULL`, which every type takes.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Masked {
+    pub column: String,
+    #[serde(rename = "type", default)]
+    pub ty: Option<String>,
+}
+
 /// A neutral grant, as the core serves it: `subject` may use `privileges`
-/// on `tables` of `namespace`, limited to `rows`.
+/// on `tables` of `namespace`, limited to `rows`, with the values of
+/// `masked` columns hidden.
 ///
 /// `namespace` is a schema of the warehouse (`quality_gold`,
 /// `<dataset>_silver`), whose catalog follows from the subject (people:
@@ -80,6 +99,8 @@ pub struct Grant {
     pub privileges: Vec<Privilege>,
     #[serde(default)]
     pub rows: Option<Rows>,
+    #[serde(default)]
+    pub masked: Vec<Masked>,
 }
 
 /// Why a grant is not taken.
@@ -97,6 +118,21 @@ pub(crate) fn is_name(s: &str) -> bool {
         && s.len() <= 63
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A masked column's name: 1 to 128 characters, none a control character
+/// (it is quoted in the mask, its `"` doubled).
+pub(crate) fn is_column(s: &str) -> bool {
+    !s.is_empty() && s.chars().count() <= 128 && !s.chars().any(char::is_control)
+}
+
+/// A masked column's type as the engine writes it: `[a-z0-9_(), ]`, 1 to
+/// 64 (`varchar(20)`, `decimal(12, 2)`, `timestamp(6)`).
+pub(crate) fn is_type(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"_(), ".contains(&b))
 }
 
 /// A table a grant names: a name, or a name and its `$refs` metadata
@@ -186,12 +222,22 @@ impl Grant {
         if self.privileges.is_empty() {
             return bad("privileges: at least one");
         }
-        match &self.rows {
-            Some(r) if !is_name(&r.column) || !r.values.iter().all(|v| is_name(v)) => {
-                bad("rows: [a-z0-9_] column and values")
+        if let Some(r) = &self.rows {
+            if !is_name(&r.column) || !r.values.iter().all(|v| is_name(v)) {
+                return bad("rows: [a-z0-9_] column and values");
             }
-            _ => Ok(()),
         }
+        let masks_ok = self
+            .masked
+            .iter()
+            .all(|m| is_column(&m.column) && m.ty.as_deref().is_none_or(is_type));
+        if !masks_ok {
+            return bad("masked: column names and [a-z0-9_(), ] types");
+        }
+        if !self.masked.is_empty() && self.privileges != [Privilege::Select] {
+            return bad("masked: on a SELECT grant only");
+        }
+        Ok(())
     }
 
     /// Whether the grant is a dataset's maintenance user's on its own

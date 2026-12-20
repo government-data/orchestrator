@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use crate::{subject, Grant, Invalid, Privilege, Subject};
+use crate::{subject, Grant, Invalid, Masked, Privilege, Subject};
 
 /// People and Superset: the users that read gold through `gold`.
 const READERS: &str = "person-[0-9a-f-]{36}|bi-superset";
@@ -48,6 +48,7 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
             snapshots.insert("privileges".into(), json!(["SELECT"]));
             tables.push(Value::Object(snapshots));
         }
+        tables.extend(metadata_refused(g));
         tables.push(Value::Object(table_rule(g, filter(g))));
     }
     tables.extend(
@@ -65,11 +66,10 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         json!({"user": "bi-superset", "catalog": "gold", "schema": "quality_gold",
         "privileges": ["SELECT"], "filter": "false"}),
     );
-    tables.extend(
-        modules
-            .iter()
-            .map(|g| Value::Object(table_rule(g, filter(g)))),
-    );
+    for g in &modules {
+        tables.extend(metadata_refused(g));
+        tables.push(Value::Object(table_rule(g, filter(g))));
+    }
     tables.push(json!({"privileges": []}));
 
     let all: Vec<&Grant> = core.iter().chain(&modules).collect();
@@ -170,7 +170,59 @@ fn table_rule(g: &Grant, filter: Option<String>) -> Map<String, Value> {
     if let Some(f) = filter {
         rule.insert("filter".into(), json!(f));
     }
+    if !g.masked.is_empty() {
+        // Each column once, the first kept: Trino refuses the whole
+        // document when a rule names a column twice.
+        let mut seen = std::collections::BTreeSet::new();
+        let columns: Vec<Value> = g
+            .masked
+            .iter()
+            .filter(|m| seen.insert(m.column.to_lowercase()))
+            .map(|m| json!({"name": m.column.to_lowercase(), "mask": mask(m)}))
+            .collect();
+        rule.insert("columns".into(), Value::Array(columns));
+    }
     rule
+}
+
+/// For a grant with masked columns, the refusal of its schema's metadata
+/// tables but `$refs` (granted before, to every job user): Iceberg's
+/// `$files` and `$partitions` carry each column's lowest and highest
+/// values, which no column mask covers.
+fn metadata_refused(g: &Grant) -> Option<Value> {
+    if g.masked.is_empty() {
+        return None;
+    }
+    let mut rule = table_rule(g, None);
+    rule.remove("columns");
+    rule.insert("table".into(), json!(".*[$].*"));
+    rule.insert("privileges".into(), json!([]));
+    Some(Value::Object(rule))
+}
+
+/// The text types a mask keeps the last four characters of: `varchar` and
+/// `varchar(n)`.
+fn is_text(ty: &str) -> bool {
+    ty == "varchar"
+        || ty
+            .strip_prefix("varchar(")
+            .and_then(|r| r.strip_suffix(')'))
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+/// A masked column's expression (see [`crate::Masked`]): of the column's
+/// own type, so that Trino takes it; the name quoted, `"` doubled.
+pub(crate) fn mask(m: &Masked) -> String {
+    match m.ty.as_deref().map(str::trim) {
+        Some(ty) if is_text(ty) => {
+            let c = format!("\"{}\"", m.column.to_lowercase().replace('"', "\"\""));
+            format!(
+                "CAST(CASE WHEN {c} IS NULL THEN NULL WHEN length({c}) > 4 \
+                 THEN '••••' || substr({c}, -4) ELSE '••••' END AS {ty})"
+            )
+        }
+        _ => "NULL".into(),
+    }
 }
 
 /// `column IN ('a', 'b')`, or `false` for no value. Names are checked
