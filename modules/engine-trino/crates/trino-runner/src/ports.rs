@@ -149,7 +149,8 @@ pub enum TrinoUser {
     /// Reads its dataset's bronze and silver and writes the checked e-mail
     /// domains: a `domains` job (core decision 0097).
     Domains,
-    /// Reads its dataset's table for the advisors' directory, its values
+    /// Reads its dataset's table for the owners' directory (quality decision
+    /// 0112; the advisors' before), its values
     /// to the core: a `directory` job (core decision 0098, ruling 8).
     Directory,
     /// `qd-admin`, owner of everything: gold's install only (core decision
@@ -183,9 +184,8 @@ impl TrinoUser {
     #[must_use]
     pub fn of_kind(kind: &str) -> Option<Self> {
         match kind {
-            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" | "campaign_progress" => {
-                Some(Self::Rules)
-            }
+            "evaluate" | "backfill" | "rule_test" | "retract" | "slas" | "campaign_progress"
+            | "dataset_dashboard" => Some(Self::Rules),
             // A dataset's tables prepared or maintained, or gold's
             // maintained as `job_maint_gold` (core decision 0090, point
             // 6.5, ruling 125).
