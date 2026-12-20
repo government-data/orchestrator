@@ -418,3 +418,189 @@ fn the_directory_steps_user_gets_its_table() {
     assert_eq!(r["privileges"], json!(["SELECT"]));
     assert!(!t.iter().any(|r| r["user"] == "job_directory_Advisors"));
 }
+
+const CONSOLE: &str = "job_console_r0b9c6a1e000040008000000000000091";
+
+#[test]
+fn a_masked_grant_carries_column_masks_and_refuses_other_metadata() {
+    let core = grants(json!([
+        {"subject": CONSOLE, "namespace": "loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"], "masked": [
+            {"column": "Documento", "type": "varchar"},
+            {"column": "nombre", "type": "varchar(20)"},
+            {"column": "monto", "type": "double"},
+            {"column": "odd\"name", "type": "varchar"},
+            {"column": "fecha"},
+            {"column": "DOCUMENTO"}
+         ]},
+        {"subject": CONSOLE, "namespace": "savings_silver", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&core, &[]);
+    assert!(invalid.is_empty(), "{invalid:?}");
+    let t = tables(&doc);
+    let rule = t
+        .iter()
+        .find(|r| r["user"] == CONSOLE && r["schema"] == "loans_silver" && r["table"] == ".*")
+        .unwrap();
+    let cols = rule["columns"].as_array().unwrap();
+    assert_eq!(cols.len(), 5, "a column named twice is kept once");
+    assert_eq!(cols[0]["name"], "documento", "Trino's names are lower case");
+    assert_eq!(
+        cols[0]["mask"],
+        "CAST(CASE WHEN \"documento\" IS NULL THEN NULL WHEN length(\"documento\") > 4 \
+         THEN '••••' || substr(\"documento\", -4) ELSE '••••' END AS varchar)"
+    );
+    assert!(cols[1]["mask"]
+        .as_str()
+        .unwrap()
+        .ends_with("AS varchar(20))"));
+    assert_eq!(cols[2]["mask"], "NULL", "a number is hidden whole");
+    assert!(cols[3]["mask"]
+        .as_str()
+        .unwrap()
+        .contains("\"odd\"\"name\""));
+    assert_eq!(cols[4]["mask"], "NULL", "an unknown type is hidden whole");
+    // Its schema's metadata tables refused just before, `$refs` granted
+    // to every job user earlier still.
+    let refused = position(&t, CONSOLE, ".*[$].*");
+    let granted = t.iter().position(|r| std::ptr::eq(r, rule)).unwrap();
+    assert_eq!(refused + 1, granted);
+    assert_eq!(t[refused]["schema"], "loans_silver");
+    assert_eq!(t[refused]["privileges"], json!([]));
+    assert!(t[refused].get("columns").is_none());
+    assert!(position(&t, "job_[a-z0-9_]+", ".*[$]refs") < refused);
+    // A grant with no mask has neither.
+    let plain = t
+        .iter()
+        .filter(|r| r["schema"] == "savings_silver")
+        .collect::<Vec<_>>();
+    assert_eq!(plain.len(), 1);
+    assert!(plain[0].get("columns").is_none());
+}
+
+#[test]
+fn a_mask_that_could_change_a_rule_is_left_out() {
+    let bad = [
+        json!({"column": "", "type": "varchar"}),
+        json!({"column": "a\nb", "type": "varchar"}),
+        json!({"column": "a", "type": "varchar); DROP"}),
+        json!({"column": "a", "type": "VARCHAR"}),
+    ];
+    for m in bad {
+        let g = grants(json!([{"subject": CONSOLE, "namespace": "loans_silver",
+            "tables": ["*"], "privileges": ["SELECT"], "masked": [m]}]));
+        let (_, invalid) = document(&g, &[]);
+        assert_eq!(invalid.len(), 1, "{m}");
+    }
+    // Masks go on reads only.
+    let g = grants(
+        json!([{"subject": "job_maint_loans", "namespace": "loans_silver",
+        "tables": ["*"], "privileges": ["SELECT", "INSERT"],
+        "masked": [{"column": "a", "type": "varchar"}]}]),
+    );
+    assert_eq!(document(&g, &[]).1.len(), 1);
+}
+
+/// A small deterministic generator (xorshift), for the property below
+/// without a new dependency.
+struct Gen(u64);
+
+impl Gen {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[(self.next() % of.len() as u64) as usize]
+    }
+    fn name(&mut self) -> String {
+        let chars = b"abcdefghijklmnopqrstuvwxyzABCZ0123456789_ \"'-.";
+        let n = 1 + (self.next() % 20) as usize;
+        (0..n)
+            .map(|_| chars[(self.next() % chars.len() as u64) as usize] as char)
+            .collect()
+    }
+}
+
+#[test]
+fn every_masked_column_gets_a_mask_of_its_type_and_no_other_column_does() {
+    let types = [
+        "varchar",
+        "varchar(1)",
+        "varchar(255)",
+        "integer",
+        "bigint",
+        "double",
+        "decimal(12, 2)",
+        "date",
+        "timestamp(6)",
+        "boolean",
+        "char(3)",
+        "varbinary",
+    ];
+    let mut g = Gen(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..500 {
+        let n = 1 + (g.next() % 8) as usize;
+        let masked: Vec<Value> = (0..n)
+            .map(|_| {
+                let ty = g.pick(&types);
+                if g.next().is_multiple_of(5) {
+                    json!({"column": g.name()})
+                } else {
+                    json!({"column": g.name(), "type": ty})
+                }
+            })
+            .collect();
+        let core = grants(json!([
+            {"subject": CONSOLE, "namespace": "loans_bronze", "tables": ["*"],
+             "privileges": ["SELECT"], "masked": masked},
+            {"subject": CONSOLE, "namespace": "loans_silver", "tables": ["*"],
+             "privileges": ["SELECT"]}
+        ]));
+        let (doc, invalid) = document(&core, &[]);
+        assert!(invalid.is_empty());
+        let t = tables(&doc);
+        let rule = t
+            .iter()
+            .find(|r| r["schema"] == "loans_bronze" && r["table"] == ".*")
+            .unwrap();
+        let cols = rule["columns"].as_array().unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        let masked: Vec<&Value> = masked
+            .iter()
+            .filter(|m| seen.insert(m["column"].as_str().unwrap().to_lowercase()))
+            .collect();
+        assert_eq!(cols.len(), masked.len(), "each column once");
+        for (c, m) in cols.iter().zip(&masked) {
+            let name = m["column"].as_str().unwrap();
+            assert_eq!(c["name"], name.to_lowercase());
+            let mask = c["mask"].as_str().unwrap();
+            match m["type"].as_str() {
+                Some(ty) if ty.starts_with("varchar") => {
+                    assert!(mask.ends_with(&format!(" AS {ty})")), "{mask}");
+                    let quoted = format!("\"{}\"", name.to_lowercase().replace('"', "\"\""));
+                    assert_eq!(mask.matches(&quoted).count(), 3, "{mask}");
+                    // The quoted name is the only text taken from the grant.
+                    let rest = mask.replace(&quoted, "C");
+                    assert_eq!(
+                        rest,
+                        format!(
+                            "CAST(CASE WHEN C IS NULL THEN NULL WHEN length(C) > 4 \
+                             THEN '••••' || substr(C, -4) ELSE '••••' END AS {ty})"
+                        )
+                    );
+                }
+                _ => assert_eq!(mask, "NULL"),
+            }
+        }
+        // The unmasked grant's rule carries none.
+        let other = t
+            .iter()
+            .find(|r| r["schema"] == "loans_silver" && r["table"] == ".*")
+            .unwrap();
+        assert!(other.get("columns").is_none());
+    }
+}
