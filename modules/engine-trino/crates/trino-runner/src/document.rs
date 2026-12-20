@@ -157,3 +157,45 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         ))
     }
 }
+
+#[cfg(test)]
+pub(crate) mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// The text of a one-quoted SQL literal: it starts and ends with `'`
+    /// and every `'` inside comes doubled, so it is one literal whose value
+    /// is the original.
+    pub(crate) fn unquoted(literal: &str) -> Option<String> {
+        let inner = literal.strip_prefix('\'')?.strip_suffix('\'')?;
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '\'' && chars.next() != Some('\'') {
+                return None;
+            }
+            out.push(c);
+        }
+        Some(out)
+    }
+
+    proptest! {
+        #[test]
+        fn a_document_is_one_literal_of_itself(text in "\\PC{0,70}|['\n\t{}a]{0,10}") {
+            let n = text.chars().count();
+            let valid = (1..=MAX_CHARS).contains(&n) && !text.chars().any(char::is_control);
+            let literal = Document::new(text.clone()).literal();
+            prop_assert_eq!(literal.is_some(), valid);
+            if let Some(l) = literal {
+                prop_assert_eq!(unquoted(&l), Some(text));
+            }
+        }
+
+        #[test]
+        fn the_findings_key_is_only_64_lower_hex(hex in "[0-9a-f]{64}|[0-9a-fA-F' ]{60,66}|\\PC{0,70}") {
+            let valid = hex.len() == 64
+                && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            prop_assert_eq!(key_literal(&hex), valid.then(|| format!("X'{hex}'")));
+        }
+    }
+}
