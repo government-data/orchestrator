@@ -291,4 +291,24 @@ mod tests {
             "('example.net', CAST(NULL AS BOOLEAN), 'timeout', current_timestamp)"
         );
     }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            /// A domain, whatever it holds, is one literal of itself in its
+            /// row: the row's text is the literal, then a fixed tail.
+            #[test]
+            fn a_domain_stays_one_literal(domain in "\\PC{0,20}|['{}a.]{0,10}") {
+                let r = row(&domain, Lookup::Unknown("timeout"));
+                let tail = ", CAST(NULL AS BOOLEAN), 'timeout', current_timestamp)";
+                let literal = r.strip_prefix('(').and_then(|r| r.strip_suffix(tail));
+                prop_assert_eq!(
+                    literal.and_then(crate::document::properties::unquoted),
+                    Some(domain)
+                );
+            }
+        }
+    }
 }

@@ -34,6 +34,7 @@ tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
+proptest.workspace = true
 sqlx.workspace = true
 testcontainers.workspace = true
 testcontainers-modules.workspace = true
