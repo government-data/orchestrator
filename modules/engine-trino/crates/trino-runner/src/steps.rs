@@ -243,3 +243,101 @@ pub(crate) fn fill(sql: &str, known: &Known, texts: &Texts) -> Option<String> {
     out.push_str(rest);
     Some(out)
 }
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Whether `t` is `-?\d{1,19}`, the `-` only for a `bigint`.
+    fn digits_ok(t: &str, kind: PlaceholderType) -> bool {
+        let d = match (kind, t.strip_prefix('-')) {
+            (PlaceholderType::Bigint, Some(d)) => d,
+            (_, Some(_)) => return false,
+            (_, None) => t,
+        };
+        (1..=19).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())
+    }
+
+    fn kind() -> impl Strategy<Value = PlaceholderType> {
+        prop_oneof![
+            Just(PlaceholderType::Bigint),
+            Just(PlaceholderType::SnapshotId)
+        ]
+    }
+
+    /// A template's literal stretch: anything but `{` (so no token starts
+    /// in it or across its edge), with quotes, `}`, newlines and unicode.
+    fn stretch() -> impl Strategy<Value = String> {
+        "[^{]{0,12}"
+    }
+
+    /// A value: anything, braces and other tokens included.
+    fn any_value() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "\\PC{0,12}",
+            "[a-z{}'\n]{0,6}\\{\\{[a-z]{1,3}\\}\\}[a-z{}'\n]{0,6}"
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn only_decimal_digits_pass(
+            text in "-?[0-9]{0,21}|[-+0-9 a-f٣.]{0,6}|\\PC{0,8}",
+            n in any::<i64>(),
+            u in any::<u64>(),
+            kind in kind(),
+        ) {
+            let got = checked(&Value::String(text.clone()), kind);
+            prop_assert_eq!(got.is_some(), digits_ok(&text, kind));
+            if let Some(g) = got {
+                prop_assert_eq!(g, text);
+            }
+            for v in [Value::from(n), Value::from(u)] {
+                let s = v.to_string();
+                prop_assert_eq!(checked(&v, kind), digits_ok(&s, kind).then_some(s));
+            }
+        }
+
+        /// Each token is filled once, where it stands, with its value as
+        /// given: a value holding `{{other}}` is never filled again.
+        #[test]
+        fn each_token_is_filled_once_in_place(
+            parts in proptest::collection::vec((stretch(), 0usize..4), 0..6),
+            tail in stretch(),
+            values in proptest::collection::vec(any_value(), 4),
+            as_text in proptest::collection::vec(any::<bool>(), 4),
+        ) {
+            let names = ["a", "b", "other", "x_1"];
+            let mut known = Known::default();
+            let mut texts = Texts::default();
+            for (i, n) in names.iter().enumerate() {
+                if as_text[i] {
+                    texts.insert((*n).to_string(), values[i].clone());
+                } else {
+                    known.0.insert((*n).to_string(), values[i].clone());
+                }
+            }
+            let mut sql = String::new();
+            let mut want = String::new();
+            for (s, t) in &parts {
+                sql.push_str(s);
+                want.push_str(s);
+                sql.push_str(&format!("{{{{{}}}}}", names[*t]));
+                want.push_str(&values[*t]);
+            }
+            sql.push_str(&tail);
+            want.push_str(&tail);
+            let tokens = tokens(&sql).unwrap();
+            prop_assert_eq!(tokens.len(), parts.len());
+            prop_assert_eq!(fill(&sql, &known, &texts), Some(want));
+        }
+
+        /// A token with no value leaves nothing half filled.
+        #[test]
+        fn an_unknown_token_fills_nothing(a in stretch(), b in stretch()) {
+            let sql = format!("{a}{{{{missing}}}}{b}");
+            prop_assert_eq!(fill(&sql, &Known::default(), &Texts::default()), None);
+        }
+    }
+}
