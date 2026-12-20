@@ -89,8 +89,21 @@ fn grants_become_table_rules_with_row_filters() {
     let source = &t[position(&t, "job_source_crm", ".*")];
     assert_eq!(source["catalog"], "src_crm");
     assert!(source.get("schema").is_none());
-    let superset = t.iter().find(|r| r["user"] == "bi-superset").unwrap();
-    assert_eq!(superset["filter"], "false");
+    // bi-superset reads every row of which datasets have their own
+    // dashboard (quality decision 0111) and no row of the rest of gold.
+    let own = position(&t, "bi-superset", "(v_)?dataset_dashboards");
+    assert_eq!(t[own]["catalog"], "gold");
+    assert_eq!(t[own]["schema"], "quality_gold");
+    assert!(t[own].get("filter").is_none());
+    let rest = t
+        .iter()
+        .position(|r| r["user"] == "bi-superset" && r.get("table").is_none())
+        .unwrap();
+    assert!(
+        own < rest,
+        "the dashboards' rule first: Trino takes the first match"
+    );
+    assert_eq!(t[rest]["filter"], "false");
 }
 
 #[test]
@@ -387,7 +400,8 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
     assert!(!catalogs.iter().any(|r| r["user"] == ANA));
 }
 
-/// Core decision 0098, ruling 8: the advisors' directory step's own user
+/// Core decision 0098, ruling 8 (quality decision 0112: the owners'
+/// directory, the advisors' before): the directory step's own user
 /// reads its dataset's table; its grant is kept like any job user's.
 #[test]
 fn the_directory_steps_user_gets_its_table() {

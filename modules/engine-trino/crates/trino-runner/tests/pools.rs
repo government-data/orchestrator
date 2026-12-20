@@ -53,7 +53,8 @@ fn the_rules_pool_holds_the_kinds_run_as_the_rules_user_fair_by_dataset() {
             "rule_test",
             "retract",
             "slas",
-            "campaign_progress"
+            "campaign_progress",
+            "dataset_dashboard"
         ]
     );
     assert!(rules.kinds.iter().all(|k| KINDS.contains(&k.as_str())));

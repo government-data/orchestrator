@@ -55,6 +55,12 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
             .iter()
             .map(|g| Value::Object(table_rule(g, filter(g)))),
     );
+    // Each dataset's own dashboard (quality decision 0111): the reconciler
+    // reads which datasets have one, every row.
+    tables.push(
+        json!({"user": "bi-superset", "catalog": "gold", "schema": "quality_gold",
+        "table": "(v_)?dataset_dashboards", "privileges": ["SELECT"]}),
+    );
     tables.push(
         json!({"user": "bi-superset", "catalog": "gold", "schema": "quality_gold",
         "privileges": ["SELECT"], "filter": "false"}),
