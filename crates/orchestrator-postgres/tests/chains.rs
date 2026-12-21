@@ -274,6 +274,13 @@ async fn a_step_of_another_engine_is_queued_for_that_engine_s_runners() {
     .await
     .unwrap();
     assert_eq!(queued, [("convert".into(), "files".into(), "-".into())]);
+    // Whichever machine runs that engine takes it, not the flow's cluster.
+    let clusters: Vec<Option<String>> =
+        sqlx::query_scalar("SELECT cluster FROM runs WHERE kind = 'convert'")
+            .fetch_all(&db.pool)
+            .await
+            .unwrap();
+    assert_eq!(clusters, [None]);
     // The flow's own engine's runner gets nothing; the files engine's does.
     let files = EngineLine {
         engine: EngineName::new("files").unwrap(),

@@ -245,7 +245,7 @@ async fn queue_step(
          SELECT CASE WHEN c.origin ~* $6 AND $2 = jsonb_array_length(c.steps) - 1
                      THEN substr(c.origin, $7)::uuid ELSE gen_random_uuid() END,
                 f.id, COALESCE($8, f.engine), CASE WHEN $8 IS NULL THEN f.line ELSE '-' END,
-                $3, f.cluster, c.trigger, c.triggered_by,
+                $3, CASE WHEN $8 IS NULL THEN f.cluster END, c.trigger, c.triggered_by,
                 c.schedule_id, f.parameters || $4, f.timeout_secs, c.id, $2, $5, $5
            FROM chains c JOIN flows f ON f.id = c.flow_id
           WHERE c.id = $1::uuid
