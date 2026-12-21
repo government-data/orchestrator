@@ -22,6 +22,7 @@ fn step(kind: &str, setup: Option<&str>) -> ChainStep {
             key: "dataset:sales".into(),
             fingerprint: fingerprint.into(),
         }),
+        engine: None,
     }
 }
 
@@ -246,4 +247,67 @@ async fn a_core_job_s_last_step_runs_as_the_job() {
         assert_ne!(run, job);
         uuid::Uuid::parse_str(&run).unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_step_of_another_engine_is_queued_for_that_engine_s_runners() {
+    let db = common::database().await;
+    let store = db.store();
+    let flow = flow(&store).await;
+    let now = at("2026-11-25T10:00:00Z");
+    store
+        .register(&descriptor("files", "-"), "c1", now)
+        .await
+        .unwrap();
+    let mut convert = step("convert", None);
+    convert.engine = Some("files".into());
+    let c = NewChain {
+        steps: vec![convert, step("extract", None)],
+        ..chain(&flow, "fire-files", "f1", now)
+    };
+    store.start_chain(&c).await.unwrap().unwrap();
+    store.move_chains(now).await.unwrap();
+    let queued: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT kind, engine, line FROM runs WHERE state = 'queued' ORDER BY queued_at",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(queued, [("convert".into(), "files".into(), "-".into())]);
+    // The flow's own engine's runner gets nothing; the files engine's does.
+    let files = EngineLine {
+        engine: EngineName::new("files").unwrap(),
+        line: Line::new("-").unwrap(),
+    };
+    let claimed = store
+        .claim(&ClaimFor {
+            engine: &files,
+            runner: "c1",
+            cluster: "machine-1",
+            lease: "l-files",
+            lease_until: now + Duration::minutes(2),
+            now,
+        })
+        .await
+        .unwrap()
+        .expect("the convert run");
+    assert_eq!(claimed.kind, "convert");
+    let finish = Finish {
+        lease: "l-files".into(),
+        state: FinalState::Succeeded,
+        counts: Default::default(),
+        error_class: None,
+        interruption: None,
+    };
+    store.finish(&claimed.run, &finish, now).await.unwrap();
+    let t = now + Duration::minutes(1);
+    store.move_chains(t).await.unwrap();
+    assert_eq!(run_one(&store, t, FinalState::Succeeded).await.1, "extract");
+}
+
+#[test]
+fn a_step_s_engine_must_be_well_formed() {
+    let mut s = step("convert", None);
+    s.engine = Some("Files!".into());
+    assert!(orchestration_model::validate_steps(&[s]).is_err());
 }

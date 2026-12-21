@@ -37,6 +37,10 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         json!({"user": READERS, "table": ".*[$].*", "privileges": []}),
         json!({"user": JOBS, "catalog": "lake|lake_maint", "table": ".*[$]refs",
             "privileges": ["SELECT"]}),
+        // A file source's catalog (quality decision 0114) is made by its
+        // `catalog` job with an external table per part: the catalog's
+        // owner creates and drops them, and reads none.
+        json!({"user": "job_catalog", "catalog": SOURCE_CATALOGS, "privileges": ["OWNERSHIP"]}),
     ];
     for g in &jobs {
         if g.subject.starts_with("job_report_") && !g.tables.iter().any(|t| t.contains('$')) {
@@ -125,12 +129,16 @@ fn functions(jobs: &[&Grant]) -> Vec<Value> {
     rules
 }
 
-/// Who owns which schema: `qd-admin` every one, and a dataset's
+/// Who owns which schema: `qd-admin` every one, `job_catalog` the
+/// sources' (a file source's series, quality decision 0114), and a dataset's
 /// maintenance user its own bronze and silver schemas of `lake_maint`, so
 /// its `prepare` creates them (core decision 0090, ruling of 2026-12-01 on
 /// finding (1)); nobody else any.
 fn schemas(jobs: &[&Grant]) -> Vec<Value> {
-    let mut rules = vec![json!({"user": "qd-admin", "owner": true})];
+    let mut rules = vec![
+        json!({"user": "qd-admin", "owner": true}),
+        json!({"user": "job_catalog", "catalog": SOURCE_CATALOGS, "owner": true}),
+    ];
     let mut owned = std::collections::BTreeSet::new();
     for g in jobs.iter().filter(|g| g.owns_tables()) {
         let (catalog, schema) = g.place();
@@ -236,6 +244,9 @@ fn filter(g: &Grant) -> Option<String> {
     Some(format!("{} IN ({})", rows.column, values.join(", ")))
 }
 
+/// The sources' catalogs, `src_<key>`.
+const SOURCE_CATALOGS: &str = "src_[a-z0-9_]+";
+
 /// Who may use which catalog: `qd-admin` owns every one, `job_catalog` the
 /// sources' (Trino creates and drops a catalog only for its owner), each
 /// grant's subject its catalog (people read-only), `bi-superset` gold
@@ -243,7 +254,7 @@ fn filter(g: &Grant) -> Option<String> {
 fn catalogs(grants: &[&Grant]) -> Vec<Value> {
     let mut rules = vec![
         json!({"user": "qd-admin", "allow": "owner"}),
-        json!({"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "allow": "owner"}),
+        json!({"user": "job_catalog", "catalog": SOURCE_CATALOGS, "allow": "owner"}),
         json!({"user": "bi-superset", "catalog": "gold", "allow": "read-only"}),
     ];
     // One rule per subject and catalog: `all` if any grant there writes.
