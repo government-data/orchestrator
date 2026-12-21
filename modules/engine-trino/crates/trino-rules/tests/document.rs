@@ -300,6 +300,7 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
         doc["schemas"],
         json!([
             {"user": "qd-admin", "owner": true},
+            {"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "owner": true},
             {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_bronze",
              "owner": true},
             {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_silver",
@@ -603,4 +604,19 @@ fn every_masked_column_gets_a_mask_of_its_type_and_no_other_column_does() {
             .unwrap();
         assert!(other.get("columns").is_none());
     }
+}
+
+#[test]
+fn the_catalog_user_owns_the_sources_schemas_and_tables_and_reads_none() {
+    let (doc, _) = document(&core(), &[]);
+    let schemas = doc["schemas"].as_array().unwrap();
+    assert!(schemas
+        .contains(&json!({"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "owner": true})));
+    let t = tables(&doc);
+    let rule = t
+        .iter()
+        .find(|r| r["user"] == "job_catalog")
+        .expect("job_catalog's table rule");
+    assert_eq!(rule["catalog"], "src_[a-z0-9_]+");
+    assert_eq!(rule["privileges"], json!(["OWNERSHIP"]));
 }

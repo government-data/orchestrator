@@ -53,6 +53,7 @@ fn cut_chain() -> Vec<ChainStep> {
         kind: kind.into(),
         parameters: json!({"dataset": "sales", "cut": "2026-11-25"}),
         setup: None,
+        engine: None,
     };
     let mut prepare = step("prepare");
     prepare.setup = Some(Setup {

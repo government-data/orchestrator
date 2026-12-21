@@ -36,6 +36,12 @@ pub struct ChainStep {
     /// succeeded for its key.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup: Option<Setup>,
+    /// The engine whose runners run this step (its line `-`), when not the
+    /// flow's: a file source's `convert` is run by the quality module's
+    /// converter between two steps of the query engine (quality decision
+    /// 0114). Left out, the flow's engine and line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
 }
 
 fn is_kind(s: &str) -> bool {
@@ -68,6 +74,11 @@ pub fn validate_steps(steps: &[ChainStep]) -> Result<(), String> {
         }
         if !(s.parameters.is_object() || s.parameters.is_null()) {
             return Err(format!("step {i}: parameters is an object"));
+        }
+        if let Some(engine) = &s.engine {
+            if crate::EngineName::new(engine).is_err() {
+                return Err(format!("step {i}: engine not well formed"));
+            }
         }
         if let Some(setup) = &s.setup {
             if !is_token(&setup.key, 200, false) || !is_token(&setup.fingerprint, 128, true) {
@@ -137,6 +148,7 @@ mod tests {
                 key: key.into(),
                 fingerprint: fingerprint.into(),
             }),
+            engine: None,
         }
     }
 

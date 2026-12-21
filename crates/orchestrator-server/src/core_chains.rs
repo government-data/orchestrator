@@ -7,7 +7,7 @@
 //!
 //! | Call | Answers |
 //! | --- | --- |
-//! | `POST /internal/chains` `{"job_id", "steps": [{"kind", "parameters", "setup"?: {"key", "fingerprint"}}]}` | `201 {"chain_id"}` started; `200 {"chain_id"}` that job's chain, started before |
+//! | `POST /internal/chains` `{"job_id", "steps": [{"kind", "parameters", "setup"?: {"key", "fingerprint"}, "engine"?}]}` | `201 {"chain_id"}` started; `200 {"chain_id"}` that job's chain, started before |
 //!
 //! A call from any other machine, or without the core's token, is `401`;
 //! malformed steps are `422`; with no flow for the core's chains yet (the
