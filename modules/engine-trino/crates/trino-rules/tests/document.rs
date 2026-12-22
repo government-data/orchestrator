@@ -92,7 +92,7 @@ fn grants_become_table_rules_with_row_filters() {
     // bi-superset reads every row of which datasets have their own
     // dashboard (quality decision 0111) and no row of the rest of gold.
     let own = position(&t, "bi-superset", "(v_)?dataset_dashboards");
-    assert_eq!(t[own]["catalog"], "gold");
+    assert_eq!(t[own]["catalog"], "gold(_[a-z0-9_]+)?");
     assert_eq!(t[own]["schema"], "quality_gold");
     assert!(t[own].get("filter").is_none());
     let rest = t

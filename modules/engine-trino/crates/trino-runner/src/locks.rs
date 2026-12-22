@@ -33,14 +33,16 @@ use crate::bundle::Bundle;
 /// How long a run waits before it asks again for a lock not granted.
 pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(5);
 
-/// Whether `name` is a statement's lock: three parts `[a-z0-9_]` of 1 to
-/// 63 bytes joined by `.`, a lock name the engine port takes.
+/// Whether `name` is a statement's lock: three parts `[a-z0-9_]` joined
+/// by `.`, the catalog 1 to 80 bytes (a layers bucket's `lake_<b>` or
+/// `lake_maint_<b>`), schema and table 1 to 63, a lock name the engine
+/// port takes.
 pub(crate) fn is_table_lock(name: &str) -> bool {
     let parts: Vec<&str> = name.split('.').collect();
     is_lock_name(name)
         && parts.len() == 3
-        && parts.iter().all(|p| {
-            (1..=63).contains(&p.len())
+        && parts.iter().enumerate().all(|(i, p)| {
+            (1..=if i == 0 { 80 } else { 63 }).contains(&p.len())
                 && p.bytes()
                     .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
         })
@@ -228,5 +230,20 @@ pub(crate) async fn give_back(ctx: &RunContext, held: &Mutex<BTreeSet<String>>) 
     let names = std::mem::take(&mut *lock(held));
     for name in names {
         let _ = ctx.unlock(&name).await;
+    }
+}
+
+#[cfg(test)]
+mod bucket_lock_tests {
+    use super::is_table_lock;
+
+    #[test]
+    fn a_layers_bucket_s_tables_take_locks() {
+        assert!(is_table_lock("lake.quality_gold.run_summary"));
+        let long = format!("lake_maint_{}.ventas_bronze.ventas", "a".repeat(63));
+        assert!(is_table_lock(&long));
+        assert!(!is_table_lock(&format!("lake_{}.s.t", "a".repeat(76))));
+        assert!(!is_table_lock(&format!("lake.{}.t", "a".repeat(64))));
+        assert!(!is_table_lock("lake.s"));
     }
 }

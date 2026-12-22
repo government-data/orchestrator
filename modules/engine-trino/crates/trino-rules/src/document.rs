@@ -8,6 +8,11 @@ use crate::{subject, Grant, Invalid, Masked, Privilege, Subject};
 const READERS: &str = "person-[0-9a-f-]{36}|bi-superset";
 /// Every job user.
 const JOBS: &str = "job_[a-z0-9_]+";
+/// The warehouses' job catalogs: `lake`, `lake_maint` and a layers bucket's
+/// `lake_<b>`, `lake_maint_<b>`.
+const LAKES: &str = "lake(_[a-z0-9_]+)?";
+/// What people and Superset read: `gold` and a layers bucket's `gold_<b>`.
+const GOLDS: &str = "gold(_[a-z0-9_]+)?";
 
 /// The document from the core's grants and the engine modules' own; a grant
 /// that does not check is left out and returned, so the caller counts it.
@@ -35,7 +40,7 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
         json!({"user": "qd-admin", "privileges":
             ["SELECT", "INSERT", "DELETE", "UPDATE", "OWNERSHIP", "GRANT_SELECT"]}),
         json!({"user": READERS, "table": ".*[$].*", "privileges": []}),
-        json!({"user": JOBS, "catalog": "lake|lake_maint", "table": ".*[$]refs",
+        json!({"user": JOBS, "catalog": LAKES, "table": ".*[$]refs",
             "privileges": ["SELECT"]}),
         // A file source's catalog (quality decision 0114) is made by its
         // `catalog` job with an external table per part: the catalog's
@@ -61,13 +66,15 @@ pub fn document(core: &[Grant], modules: &[Grant]) -> (Value, Vec<Invalid>) {
             .map(|g| Value::Object(table_rule(g, filter(g)))),
     );
     // Each dataset's own dashboard (quality decision 0111): the reconciler
-    // reads which datasets have one, every row.
+    // reads which datasets have one, every row. Every gold catalog: a
+    // layers bucket's gold too (quality decision 0114, amendment of
+    // 2026-12-22, layers per bucket).
     tables.push(
-        json!({"user": "bi-superset", "catalog": "gold", "schema": "quality_gold",
+        json!({"user": "bi-superset", "catalog": GOLDS, "schema": "quality_gold",
         "table": "(v_)?dataset_dashboards", "privileges": ["SELECT"]}),
     );
     tables.push(
-        json!({"user": "bi-superset", "catalog": "gold", "schema": "quality_gold",
+        json!({"user": "bi-superset", "catalog": GOLDS, "schema": "quality_gold",
         "privileges": ["SELECT"], "filter": "false"}),
     );
     for g in &modules {
@@ -249,13 +256,13 @@ const SOURCE_CATALOGS: &str = "src_[a-z0-9_]+";
 
 /// Who may use which catalog: `qd-admin` owns every one, `job_catalog` the
 /// sources' (Trino creates and drops a catalog only for its owner), each
-/// grant's subject its catalog (people read-only), `bi-superset` gold
-/// read-only, nobody else any.
+/// grant's subject its catalog (people read-only), `bi-superset` every gold
+/// catalog read-only, nobody else any.
 fn catalogs(grants: &[&Grant]) -> Vec<Value> {
     let mut rules = vec![
         json!({"user": "qd-admin", "allow": "owner"}),
         json!({"user": "job_catalog", "catalog": SOURCE_CATALOGS, "allow": "owner"}),
-        json!({"user": "bi-superset", "catalog": "gold", "allow": "read-only"}),
+        json!({"user": "bi-superset", "catalog": GOLDS, "allow": "read-only"}),
     ];
     // One rule per subject and catalog: `all` if any grant there writes.
     let mut access = std::collections::BTreeMap::new();

@@ -88,7 +88,8 @@ pub struct Masked {
 /// `<dataset>_silver`), whose catalog follows from the subject (people:
 /// `gold`; `job_maint_*`: `lake_maint`; other job users: `lake`), or
 /// `<catalog>.<schema>` for another catalog (a source's `src_<source>`,
-/// schema `*` for all).
+/// schema `*` for all; a layers bucket's `lake_<b>`, `lake_maint_<b>` or
+/// `gold_<b>`, see [`layer_catalogs`]).
 /// `tables` is `["*"]` or table names.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -118,6 +119,90 @@ pub(crate) fn is_name(s: &str) -> bool {
         && s.len() <= 63
         && s.bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// A catalog's name built into a rule: `[a-z0-9_]`, 1 to 80 (a layers
+/// bucket's catalogs carry its name, up to 63, after `lake_maint_`).
+pub(crate) fn is_catalog(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 80
+        && s.bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// What a catalog holds, as the rules tell it by its name: a warehouse's
+/// layers for jobs (`lake`, `lake_<b>`), their maintenance (`lake_maint`,
+/// `lake_maint_<b>`), what people read (`gold`, `gold_<b>`), a source's
+/// (`src_<key>`), or anything else.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CatalogKind {
+    Lake,
+    Maint,
+    Gold,
+    Source,
+    Other,
+}
+
+/// The kind of `catalog`, and the layers bucket's part of its name (none
+/// for the platform's own `lake`, `lake_maint` and `gold`). A bucket's part
+/// is `[a-z0-9_]`; [`layer_catalogs`] never gives a bucket a name that
+/// would read as another's (no bucket is `maint` or `maint-…`).
+#[must_use]
+pub fn catalog_kind(catalog: &str) -> (CatalogKind, Option<&str>) {
+    if !is_catalog(catalog) {
+        return (CatalogKind::Other, None);
+    }
+    if let Some(b) = catalog.strip_prefix("lake_maint").and_then(bucket_part) {
+        return (CatalogKind::Maint, b);
+    }
+    if let Some(b) = catalog.strip_prefix("lake").and_then(bucket_part) {
+        return (CatalogKind::Lake, b);
+    }
+    if let Some(b) = catalog.strip_prefix("gold").and_then(bucket_part) {
+        return (CatalogKind::Gold, b);
+    }
+    if catalog.strip_prefix("src_").is_some_and(|k| !k.is_empty()) {
+        return (CatalogKind::Source, None);
+    }
+    (CatalogKind::Other, None)
+}
+
+/// What follows a catalog's base name: nothing (`Some(None)`), or `_` and a
+/// bucket's part (`Some(Some(part))`); `None` for anything else.
+fn bucket_part(rest: &str) -> Option<Option<&str>> {
+    if rest.is_empty() {
+        return Some(None);
+    }
+    let b = rest.strip_prefix('_')?;
+    is_name(b).then_some(Some(b))
+}
+
+/// A layers bucket's three catalogs (`lake_<b>`, `lake_maint_<b>`,
+/// `gold_<b>`), its name made safe (`-` → `_`; a bucket name is `[a-z0-9-]`,
+/// so two buckets never share one); `None` for a name that is not a
+/// bucket's, for `qd-…` (the platform's own) and for `maint` and `maint-…`,
+/// whose catalogs would read as another bucket's maintenance catalog.
+#[must_use]
+pub fn layer_catalogs(bucket: &str) -> Option<[String; 3]> {
+    let b = bucket.as_bytes();
+    let bucket_name = (3..=63).contains(&b.len())
+        && b.iter()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || *c == b'-')
+        && b[0] != b'-'
+        && b[b.len() - 1] != b'-';
+    if !bucket_name
+        || bucket.starts_with("qd-")
+        || bucket == "maint"
+        || bucket.starts_with("maint-")
+    {
+        return None;
+    }
+    let safe = bucket.replace('-', "_");
+    Some([
+        format!("lake_{safe}"),
+        format!("lake_maint_{safe}"),
+        format!("gold_{safe}"),
+    ])
 }
 
 /// A masked column's name: 1 to 128 characters, none a control character
@@ -202,19 +287,22 @@ impl Grant {
             return bad("subject: person-<uuid> or job_<kind>_<name>");
         };
         let (catalog, schema) = self.place();
-        if !is_name(catalog) || !(schema == "*" || is_name(schema)) {
+        if !is_catalog(catalog) || !(schema == "*" || is_name(schema)) {
             return bad("namespace: [a-z0-9_] names");
         }
         // People read `gold`'s `quality_gold` and a dataset's silver schema
-        // through the read-only `gold` catalog, never bronze or a source
-        // (core decision 0090, 7.4, and 0089's amendment of 2026-12-01).
+        // through the read-only `gold` catalog (or a layers bucket's
+        // `gold_<b>`), never bronze or a source (core decision 0090, 7.4,
+        // and 0089's amendment of 2026-12-01).
         let readable = schema == "quality_gold"
             || schema
                 .strip_suffix("_silver")
                 .is_some_and(|d| !d.is_empty());
-        let gold = catalog == "gold" && readable;
+        let gold = catalog_kind(catalog).0 == CatalogKind::Gold && readable;
         if who == Subject::Person && (!gold || self.privileges != [Privilege::Select]) {
-            return bad("a person reads gold.quality_gold or gold.<dataset>_silver only");
+            return bad(
+                "a person reads gold[_<b>].quality_gold or gold[_<b>].<dataset>_silver only",
+            );
         }
         if self.tables.is_empty() || !self.tables.iter().all(|t| t == "*" || is_table(t)) {
             return bad("tables: * or [a-z0-9_] names, or a name with `$refs`");
@@ -242,7 +330,8 @@ impl Grant {
 
     /// Whether the grant is a dataset's maintenance user's on its own
     /// bronze or silver schema (`job_maint_<d>` on `<d>_bronze` or
-    /// `<d>_silver` of `lake_maint`): there it also owns the tables, which
+    /// `<d>_silver` of `lake_maint` or a layers bucket's `lake_maint_<b>`):
+    /// there it also owns the tables, which
     /// Trino's file rules require to create a table or add a column (core
     /// decision 0090, ruling 66: the `prepare` job).
     pub(crate) fn owns_tables(&self) -> bool {
@@ -253,7 +342,7 @@ impl Grant {
         let own = schema
             .strip_prefix(d)
             .is_some_and(|l| l == "_bronze" || l == "_silver");
-        catalog == "lake_maint" && own
+        catalog_kind(catalog).0 == CatalogKind::Maint && own
     }
 
     /// The catalog and schema the grant is on.
