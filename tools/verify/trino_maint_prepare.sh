@@ -44,11 +44,11 @@ maint=$(et_token "job:00000000-0000-4000-8000-00000000000a:maint:loans")
 rules=$(et_token "job:00000000-0000-4000-8000-00000000000a:rules:loans")
 extract=$(et_token "job:00000000-0000-4000-8000-00000000000a:extract:loans")
 for s in loans_bronze loans_silver savings_bronze quality_gold; do
-  tq_ok "setup: schema $s" "$admin" "CREATE SCHEMA lake.$s"
+  tq_ok "setup: schema $s" "$admin" "CREATE SCHEMA lake_qd_lake.$s"
 done
 
-B=lake_maint.loans_bronze.records
-S=lake_maint.loans_silver.records
+B=lake_maint_qd_lake.loans_bronze.records
+S=lake_maint_qd_lake.loans_silver.records
 for t in $B $S; do
   tq_ok "maint: create $t" "$maint" "CREATE TABLE IF NOT EXISTS $t (code varchar)"
   tq_ok "maint: create $t again" "$maint" "CREATE TABLE IF NOT EXISTS $t (code varchar)"
@@ -57,24 +57,24 @@ for t in $B $S; do
   tq_ok "maint: a row in $t" "$maint" "INSERT INTO $t VALUES ('a', 1)"
 done
 expect "admin: the bronze table reads through lake" '[["a",1]]' \
-  "$(tq "$admin" "SELECT code, amount FROM lake.loans_bronze.records")"
+  "$(tq "$admin" "SELECT code, amount FROM lake_qd_lake.loans_bronze.records")"
 
 tq_refused "maint: another dataset's bronze" "$maint" \
-  "CREATE TABLE lake_maint.savings_bronze.records (code varchar)" "failed"
+  "CREATE TABLE lake_maint_qd_lake.savings_bronze.records (code varchar)" "failed"
 tq_refused "maint: a table in gold" "$maint" \
-  "CREATE TABLE lake_maint.quality_gold.records (code varchar)" "failed"
+  "CREATE TABLE lake_maint_qd_lake.quality_gold.records (code varchar)" "failed"
 tq_refused "maint: its bronze through lake" "$maint" \
-  "CREATE TABLE IF NOT EXISTS lake.loans_bronze.other (code varchar)" "failed"
-tq_refused "maint: a new schema" "$maint" "CREATE SCHEMA lake_maint.loans_extra" "failed"
+  "CREATE TABLE IF NOT EXISTS lake_qd_lake.loans_bronze.other (code varchar)" "failed"
+tq_refused "maint: a new schema" "$maint" "CREATE SCHEMA lake_maint_qd_lake.loans_extra" "failed"
 tq_refused "rules: a table in silver" "$rules" \
-  "CREATE TABLE lake.loans_silver.other (code varchar)" "failed"
+  "CREATE TABLE lake_qd_lake.loans_silver.other (code varchar)" "failed"
 tq_refused "extract: a table in bronze" "$extract" \
-  "CREATE TABLE lake.loans_bronze.other (code varchar)" "failed"
+  "CREATE TABLE lake_qd_lake.loans_bronze.other (code varchar)" "failed"
 tq_refused "extract: a column in bronze" "$extract" \
-  "ALTER TABLE lake.loans_bronze.records ADD COLUMN other varchar" "failed"
+  "ALTER TABLE lake_qd_lake.loans_bronze.records ADD COLUMN other varchar" "failed"
 
-tq_ok "maint: a scratch table to drop" "$maint" "CREATE TABLE lake_maint.loans_silver.gone (code varchar)"
-info "maint: DROP TABLE of its own answered: $(tq "$maint" "DROP TABLE lake_maint.loans_silver.gone")"
-info "maint: RENAME of its own answered: $(tq "$maint" "ALTER TABLE $S RENAME TO lake_maint.loans_silver.moved")"
+tq_ok "maint: a scratch table to drop" "$maint" "CREATE TABLE lake_maint_qd_lake.loans_silver.gone (code varchar)"
+info "maint: DROP TABLE of its own answered: $(tq "$maint" "DROP TABLE lake_maint_qd_lake.loans_silver.gone")"
+info "maint: RENAME of its own answered: $(tq "$maint" "ALTER TABLE $S RENAME TO lake_maint_qd_lake.loans_silver.moved")"
 
 [ "$FAILED" = 0 ] && echo "ALL OK" || { echo "SOME CHECKS FAILED"; exit 1; }

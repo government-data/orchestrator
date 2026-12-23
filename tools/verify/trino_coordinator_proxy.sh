@@ -70,15 +70,15 @@ docker run -d --name "$P-proxy" --network "container:$P-coordinator" --user 1000
 sleep 3
 admin=$(et_token qd-admin)
 
-tq_ok "the lake through the proxy: a schema" "$admin" "CREATE SCHEMA lake.qo_verify"
-tq_ok "the lake through the proxy: a table" "$admin" "CREATE TABLE lake.qo_verify.t (x bigint)"
+tq_ok "the lake through the proxy: a schema" "$admin" "CREATE SCHEMA lake_qd_lake.qo_verify"
+tq_ok "the lake through the proxy: a table" "$admin" "CREATE TABLE lake_qd_lake.qo_verify.t (x bigint)"
 expect "the gate without a certificate" "000" "$(docker exec "$P-coordinator" curl -s -o /dev/null \
   -w '%{http_code}' --cacert /run/qd-node/ca.crt "https://$P-gate:9443/" 2>/dev/null || true)"
 expect "no JVM keystore in Trino's environment" "" "$(docker exec "$P-coordinator" bash -c 'echo ${JAVA_TOOL_OPTIONS:-}')"
 
 trino_started=$(docker inspect -f '{{.State.StartedAt}}' "$P-coordinator")
 proxy_started=$(docker inspect -f '{{.State.StartedAt}}' "$P-proxy")
-docker exec -d -e T="$admin" "$P-coordinator" bash -c '/verify/tq.sh "INSERT INTO lake.qo_verify.t
+docker exec -d -e T="$admin" "$P-coordinator" bash -c '/verify/tq.sh "INSERT INTO lake_qd_lake.qo_verify.t
   SELECT a * 4000000 + b * 2000 + c FROM UNNEST(sequence(1, 200)) x(a)
   CROSS JOIN UNNEST(sequence(1, 2000)) y(b) CROSS JOIN UNNEST(sequence(1, 50)) z(c)" >/data/trino/long.out 2>&1'
 sleep 3
@@ -89,8 +89,8 @@ for _ in $(seq 1 300); do
 done
 expect "the INSERT went on" '[[20000000]]' "$out"
 sleep 12
-tq_ok "a statement after a rules refresh" "$admin" "SELECT count(*) FROM lake.qo_verify.t"
-tq_ok "a new lake connection with the renewed certificate" "$admin" "INSERT INTO lake.qo_verify.t VALUES 1"
+tq_ok "a statement after a rules refresh" "$admin" "SELECT count(*) FROM lake_qd_lake.qo_verify.t"
+tq_ok "a new lake connection with the renewed certificate" "$admin" "INSERT INTO lake_qd_lake.qo_verify.t VALUES 1"
 expect "Trino did not restart" "$trino_started" "$(docker inspect -f '{{.State.StartedAt}}' "$P-coordinator")"
 expect "the proxy did not restart" "$proxy_started" "$(docker inspect -f '{{.State.StartedAt}}' "$P-proxy")"
 
