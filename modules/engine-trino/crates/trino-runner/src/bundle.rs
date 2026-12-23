@@ -127,7 +127,11 @@ pub struct OnlyIfRows {
 /// `key`, the findings key of gold's install (core decision 0090, ruling of
 /// 2026-12-01 on gap B), filled from the run's secrets as `X'<hex>'`, or
 /// `domains`, a domains read's outcome (core decision 0097), filled by the
-/// runner's DNS checks as `VALUES` rows.
+/// runner's DNS checks as `VALUES` rows, or `secret`, a secret of gold's
+/// install named as the placeholder is (a layers bucket's query-engine key,
+/// quality decision 0114, amendment of 2026-12-22), filled from the run's
+/// secrets as a quoted literal, only into a statement with no rows (`CREATE
+/// CATALOG`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PlaceholderType {
@@ -136,6 +140,7 @@ pub enum PlaceholderType {
     Text,
     Key,
     Domains,
+    Secret,
 }
 
 /// Where a placeholder's value comes from: a column of an earlier

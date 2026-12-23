@@ -57,8 +57,50 @@ enum Filled {
     Document,
     /// The findings key, from the run's secrets.
     Key,
+    /// A secret of the run's named as the placeholder.
+    Secret,
     /// A domains read's outcome, from the runner's DNS checks.
     Domains(usize),
+}
+
+/// Where placeholder `p` of `bundle` is filled from, or why it may not be.
+fn filled_from(
+    bundle: &Bundle,
+    index: &BTreeMap<&str, usize>,
+    p: &crate::bundle::Placeholder,
+) -> Result<Filled, &'static str> {
+    Ok(match (p.kind, &p.from) {
+        (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => {
+            Filled::Document
+        }
+        (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
+        (PlaceholderType::Secret, None) if bundle.kind == crate::document::INSTALL => {
+            Filled::Secret
+        }
+        (PlaceholderType::Domains, Some(from)) if bundle.kind == crate::domains::DOMAINS => {
+            let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
+            let read = matches!(bundle.statements[source].expects, Expects::Domains { .. });
+            if !read || from.column != "domain" {
+                return Err("bad placeholder");
+            }
+            Filled::Domains(source)
+        }
+        (
+            PlaceholderType::Text
+            | PlaceholderType::Key
+            | PlaceholderType::Domains
+            | PlaceholderType::Secret,
+            _,
+        )
+        | (_, None) => return Err("bad placeholder"),
+        (_, Some(from)) => {
+            let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
+            if !one_row_with(&bundle.statements[source].expects, &from.column) {
+                return Err("bad placeholder");
+            }
+            Filled::Answer(source)
+        }
+    })
 }
 
 /// The load checks of amendment A1.
@@ -77,29 +119,7 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
             && p.name
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        let source = match (p.kind, &p.from) {
-            (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => {
-                Filled::Document
-            }
-            (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
-            (PlaceholderType::Domains, Some(from)) if bundle.kind == crate::domains::DOMAINS => {
-                let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
-                let read = matches!(bundle.statements[source].expects, Expects::Domains { .. });
-                if !read || from.column != "domain" {
-                    return Err("bad placeholder");
-                }
-                Filled::Domains(source)
-            }
-            (PlaceholderType::Text | PlaceholderType::Key | PlaceholderType::Domains, _)
-            | (_, None) => return Err("bad placeholder"),
-            (_, Some(from)) => {
-                let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
-                if !one_row_with(&bundle.statements[source].expects, &from.column) {
-                    return Err("bad placeholder");
-                }
-                Filled::Answer(source)
-            }
-        };
+        let source = filled_from(bundle, &index, p)?;
         if !ok_name {
             return Err("bad placeholder");
         }
@@ -152,6 +172,9 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 Some(Filled::Document) if is_values(&st.expects) => {}
                 // The findings key goes only into a write.
                 Some(Filled::Key) if matches!(st.expects, Expects::Count { .. }) => {}
+                // A secret goes only into a statement with no rows, as
+                // the query engine's own (its catalog's keys).
+                Some(Filled::Secret) if matches!(st.expects, Expects::Done) => {}
                 // A domains read's outcome goes only into a later write.
                 Some(Filled::Domains(source))
                     if plan.ended_before(i, *source)
