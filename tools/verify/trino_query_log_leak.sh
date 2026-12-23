@@ -42,10 +42,10 @@ admin=$(et_token qd-admin)
 rules=$(job rules:loans)
 sample=$(job sample:loans)
 ana=$(et_token "$ANA")
-S=lake.loans_silver.records
-G=lake.quality_gold.run_summary
-tq_ok "setup" "$admin" "CREATE SCHEMA lake.quality_gold"
-tq_ok "setup" "$admin" "CREATE SCHEMA lake.loans_silver"
+S=lake_qd_lake.loans_silver.records
+G=lake_qd_lake.quality_gold.run_summary
+tq_ok "setup" "$admin" "CREATE SCHEMA lake_qd_lake.quality_gold"
+tq_ok "setup" "$admin" "CREATE SCHEMA lake_qd_lake.loans_silver"
 tq_ok "setup" "$admin" "CREATE TABLE $G (dataset varchar, n bigint)"
 tq_ok "setup" "$admin" "CREATE TABLE $S AS SELECT * FROM (VALUES ('$MARK-1', 0), ('$MARK-2', 3)) t(v, d)"
 start=$(date -u +%Y-%m-%dT%H:%M:%S)

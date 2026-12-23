@@ -64,7 +64,7 @@ admin=$(et_token qd-admin trino https://core.test/api 3600)
 info "catalog: $(grep -h '^iceberg.rest-catalog.*timeout' "$MODULE/trino/etc/catalog/lake_qd_lake.properties" | tr '\n' ' ')"
 info "proxy: $(grep -A3 'forwardingTimeouts' "$MODULE/proxy/dynamic.yml" | tail -3 | tr -s ' \n' ' ')"
 
-LONG="INSERT INTO lake.qo_verify.t SELECT a * 4000000 + b * 2000 + c FROM UNNEST(sequence(1, 200)) x(a)
+LONG="INSERT INTO lake_qd_lake.qo_verify.t SELECT a * 4000000 + b * 2000 + c FROM UNNEST(sequence(1, 200)) x(a)
   CROSS JOIN UNNEST(sequence(1, 2000)) y(b) CROSS JOIN UNNEST(sequence(1, 50)) z(c)"
 
 # timed NAME SQL: runs SQL with at most LIMIT seconds; prints "<secs> <outcome>".
@@ -79,24 +79,24 @@ dead() { docker pause "$P-gate" "$P-lake" >/dev/null; }
 alive() { docker unpause "$P-gate" "$P-lake" >/dev/null 2>&1; }
 
 # --- before: everything passes ----------------------------------------------
-tq_ok "a schema" "$admin" "CREATE SCHEMA lake.qo_verify"
-tq_ok "a table" "$admin" "CREATE TABLE lake.qo_verify.t (x bigint)"
+tq_ok "a schema" "$admin" "CREATE SCHEMA lake_qd_lake.qo_verify"
+tq_ok "a table" "$admin" "CREATE TABLE lake_qd_lake.qo_verify.t (x bigint)"
 r=$(timed long "$LONG"); info "a long INSERT (20 M rows): ${r%% *} s"
 expect "the long INSERT" '[[20000000]]' "${r#* }"
-tq_ok "a read" "$admin" "SELECT count(*), sum(x) FROM lake.qo_verify.t"
-before=$(tq "$admin" "SELECT count(*) FROM lake.qo_verify.t")
+tq_ok "a read" "$admin" "SELECT count(*), sum(x) FROM lake_qd_lake.qo_verify.t"
+before=$(tq "$admin" "SELECT count(*) FROM lake_qd_lake.qo_verify.t")
 
 # --- the lake stops answering before a statement ------------------------------
 dead; info "gate and RustFS paused"
-r=$(timed read "SELECT count(*) FROM lake.qo_verify.t"); secs=${r%% *}
+r=$(timed read "SELECT count(*) FROM lake_qd_lake.qo_verify.t"); secs=${r%% *}
 info "a read with the lake paused: $r"
 if [ "$secs" -lt "$LIMIT" ] && [[ $r == *failed* ]]; then ok "the read failed in $secs s"; else ko "the read: $r"; fi
-r=$(timed write "INSERT INTO lake.qo_verify.t VALUES 1"); secs=${r%% *}
+r=$(timed write "INSERT INTO lake_qd_lake.qo_verify.t VALUES 1"); secs=${r%% *}
 info "a write with the lake paused: $r"
 if [ "$secs" -lt "$LIMIT" ] && [[ $r == *failed* ]]; then ok "the write failed in $secs s"; else ko "the write: $r"; fi
 alive; info "unpaused"
 sleep 2
-tq_ok "a read after the lake came back" "$admin" "SELECT count(*) FROM lake.qo_verify.t"
+tq_ok "a read after the lake came back" "$admin" "SELECT count(*) FROM lake_qd_lake.qo_verify.t"
 
 # --- the lake stops answering during a long INSERT ----------------------------
 t0=$(date +%s)
@@ -119,9 +119,9 @@ alive; info "unpaused"
 sleep 2
 
 # --- back: reads and writes pass, nothing half-committed ----------------------
-tq_ok "a write after the lake came back" "$admin" "INSERT INTO lake.qo_verify.t VALUES 1"
+tq_ok "a write after the lake came back" "$admin" "INSERT INTO lake_qd_lake.qo_verify.t VALUES 1"
 expect "the count (the failed INSERT left nothing)" \
-  "[[$(( $(printf '%s' "$before" | tr -dc '0-9') + 1 ))]]" "$(tq "$admin" "SELECT count(*) FROM lake.qo_verify.t")"
+  "[[$(( $(printf '%s' "$before" | tr -dc '0-9') + 1 ))]]" "$(tq "$admin" "SELECT count(*) FROM lake_qd_lake.qo_verify.t")"
 r=$(timed long "$LONG"); info "a long INSERT again: ${r%% *} s"
 expect "the long INSERT again" '[[20000000]]' "${r#* }"
 

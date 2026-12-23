@@ -44,10 +44,10 @@ rules=$(job rules:loans)
 report=$(job report:loans)
 sample=$(job sample:loans)
 catalog=$(job catalog:crm)
-G=lake.quality_gold.run_summary
-S=lake.loans_silver.records
-tq_ok "setup" "$admin" "CREATE SCHEMA lake.quality_gold"
-tq_ok "setup" "$admin" "CREATE SCHEMA lake.loans_silver"
+G=lake_qd_lake.quality_gold.run_summary
+S=lake_qd_lake.loans_silver.records
+tq_ok "setup" "$admin" "CREATE SCHEMA lake_qd_lake.quality_gold"
+tq_ok "setup" "$admin" "CREATE SCHEMA lake_qd_lake.loans_silver"
 tq_ok "setup" "$admin" "CREATE TABLE $G (dataset varchar, n bigint)"
 tq_ok "setup" "$admin" "CREATE TABLE $S AS SELECT x AS id FROM UNNEST(sequence(1, 50)) t(x)"
 tq_ok "setup" "$admin" "INSERT INTO $G VALUES ('loans', 1), ('savings', 2)"
@@ -56,10 +56,10 @@ tq_ok "rules: INSERT … SELECT from silver" "$rules" "INSERT INTO $G SELECT 'lo
 for q in "SELECT * FROM $G" "EXPLAIN SELECT 1" "DESCRIBE $G"; do
   tq_refused "rules: '${q%% *}' refused by the selector" "$rules" "$q" "QUERY_QUEUE_FULL"
 done
-tq_refused "rules: CTAS" "$rules" "CREATE TABLE lake.quality_gold.x AS SELECT 1 AS a" "failed"
+tq_refused "rules: CTAS" "$rules" "CREATE TABLE lake_qd_lake.quality_gold.x AS SELECT 1 AS a" "failed"
 tq_refused "rules: SET SESSION" "$rules" "SET SESSION query_max_run_time = '1d'" "failed"
 # Its own query, killed by itself while it runs.
-docker exec -d -e T="$rules" "$P-coordinator" bash -c '/verify/tq.sh "INSERT INTO lake.quality_gold.run_summary
+docker exec -d -e T="$rules" "$P-coordinator" bash -c '/verify/tq.sh "INSERT INTO lake_qd_lake.quality_gold.run_summary
   SELECT '"'"'loans'"'"', count(*) FROM UNNEST(sequence(1, 2000)) a(x) CROSS JOIN UNNEST(sequence(1, 2000)) b(y)
   CROSS JOIN UNNEST(sequence(1, 2000)) c(z)" \
   >/data/trino/long.out 2>&1'
@@ -75,7 +75,7 @@ code=$(docker exec -e T="$rules" "$P-coordinator" curl -s -o /dev/null -w '%{htt
 expect_match "rules: kills its own query ($qid)" '^20[04]$' "$code"
 
 expect "report: its gold rows" '[["loans"],["loans"]]' "$(tq "$report" "SELECT dataset FROM $G ORDER BY n")"
-tq_ok "report: \$snapshots" "$report" "SELECT count(*) FROM lake.quality_gold.\"run_summary\$snapshots\""
+tq_ok "report: \$snapshots" "$report" "SELECT count(*) FROM lake_qd_lake.quality_gold.\"run_summary\$snapshots\""
 tq_refused "report: silver" "$report" "SELECT count(*) FROM $S" "PERMISSION_DENIED"
 tq_refused "report: a write" "$report" "INSERT INTO $G VALUES ('loans', 9)" "PERMISSION_DENIED"
 

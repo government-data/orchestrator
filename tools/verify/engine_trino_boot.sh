@@ -107,9 +107,9 @@ tq_refused "RE2J: a backreference is refused" "$admin" "SELECT regexp_like('aa',
 expect "spill on" "spill-enabled=true" \
   "$(docker exec "$P-coordinator" cat /data/trino/etc/config.properties | grep -o 'spill-enabled=true')"
 
-tq_ok "lake: a schema" "$admin" "CREATE SCHEMA lake.qo_verify"
-tq_ok "lake: a table" "$admin" "CREATE TABLE lake.qo_verify.t AS SELECT 1 AS x"
-tq_refused "gold: no write" "$admin" "INSERT INTO gold.qo_verify.t VALUES 2" "failed"
-tq_ok "gold: reads" "$admin" "SELECT count(*) FROM gold.qo_verify.t"
+tq_ok "lake: a schema" "$admin" "CREATE SCHEMA lake_qd_lake.qo_verify"
+tq_ok "lake: a table" "$admin" "CREATE TABLE lake_qd_lake.qo_verify.t AS SELECT 1 AS x"
+tq_refused "gold: no write" "$admin" "INSERT INTO gold_qd_lake.qo_verify.t VALUES 2" "failed"
+tq_ok "gold: reads" "$admin" "SELECT count(*) FROM gold_qd_lake.qo_verify.t"
 
 [ "$FAILED" = 0 ] && echo "ALL OK" || { echo "SOME CHECKS FAILED"; exit 1; }

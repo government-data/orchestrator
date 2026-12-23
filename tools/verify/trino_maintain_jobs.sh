@@ -60,48 +60,48 @@ B=loans_bronze.loans
 G=quality_gold.rule_results
 S=quality_scratch.record_icd
 setup() { tq_ok "setup" "$admin" "$1" | grep -q '^\[OK' || { tq "$admin" "$1"; echo "setup failed: $1"; exit 1; }; }
-for q in "CREATE SCHEMA lake.loans_bronze" "CREATE SCHEMA lake.quality_gold" "CREATE SCHEMA lake.quality_scratch" \
-  "CREATE TABLE lake.$B (id bigint, cut date, _load varchar) WITH (partitioning = ARRAY['cut', '_load'])" \
-  "CREATE TABLE lake.$G (dataset varchar, cut date, run_id varchar, n bigint) WITH (partitioning = ARRAY['dataset'])" \
-  "CREATE TABLE lake.$S (job_id varchar, dataset varchar, k varchar) WITH (partitioning = ARRAY['job_id'])"; do
+for q in "CREATE SCHEMA lake_qd_lake.loans_bronze" "CREATE SCHEMA lake_qd_lake.quality_gold" "CREATE SCHEMA lake_qd_lake.quality_scratch" \
+  "CREATE TABLE lake_qd_lake.$B (id bigint, cut date, _load varchar) WITH (partitioning = ARRAY['cut', '_load'])" \
+  "CREATE TABLE lake_qd_lake.$G (dataset varchar, cut date, run_id varchar, n bigint) WITH (partitioning = ARRAY['dataset'])" \
+  "CREATE TABLE lake_qd_lake.$S (job_id varchar, dataset varchar, k varchar) WITH (partitioning = ARRAY['job_id'])"; do
   setup "$q"
 done
 # Several small files per partition: one INSERT each.
 for i in 1 2 3; do
-  setup "INSERT INTO lake.$B VALUES ($i, DATE '2026-10-31', 'j1')"
-  setup "INSERT INTO lake.$B VALUES ($i, DATE '2026-10-31', 'j2')"
-  setup "INSERT INTO lake.$G VALUES ('loans', DATE '2026-10-31', 'r1', $i)"
-  setup "INSERT INTO lake.$G VALUES ('cards', DATE '2026-10-31', 'r1', $i)"
+  setup "INSERT INTO lake_qd_lake.$B VALUES ($i, DATE '2026-10-31', 'j1')"
+  setup "INSERT INTO lake_qd_lake.$B VALUES ($i, DATE '2026-10-31', 'j2')"
+  setup "INSERT INTO lake_qd_lake.$G VALUES ('loans', DATE '2026-10-31', 'r1', $i)"
+  setup "INSERT INTO lake_qd_lake.$G VALUES ('cards', DATE '2026-10-31', 'r1', $i)"
 done
-setup "INSERT INTO lake.$S VALUES ('old-job', 'loans', 'a'), ('old-job', 'cards', 'b')"
+setup "INSERT INTO lake_qd_lake.$S VALUES ('old-job', 'loans', 'a'), ('old-job', 'cards', 'b')"
 
-files() { tq "$admin" "SELECT count(*) FROM lake.$1 WHERE content = 0" ; }
+files() { tq "$admin" "SELECT count(*) FROM lake_qd_lake.$1 WHERE content = 0" ; }
 # The answer's columns, as Trino names and types them (a bundle declares
 # them): /verify/cols.sh, written before the coordinator starts.
 columns() { docker exec -e T="$1" "$P-coordinator" /verify/cols.sh "$2"; }
 info "bronze data files before: $(files "loans_bronze.\"loans\$files\"")"
 tq_ok "maint: optimize WHERE cut (100MB)" "$maint" \
-  "ALTER TABLE lake_maint.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'"
+  "ALTER TABLE lake_maint_qd_lake.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'"
 info "bronze data files after: $(files "loans_bronze.\"loans\$files\"")"
-info "optimize answers columns: $(columns "$maint" "ALTER TABLE lake_maint.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'")"
-info "a DELETE answers columns: $(columns "$admin" "DELETE FROM lake.$B WHERE _load = 'none'")"
+info "optimize answers columns: $(columns "$maint" "ALTER TABLE lake_maint_qd_lake.$B EXECUTE optimize(file_size_threshold => '100MB') WHERE cut = DATE '2026-10-31'")"
+info "a DELETE answers columns: $(columns "$admin" "DELETE FROM lake_qd_lake.$B WHERE _load = 'none'")"
 expect "maint: a superseded load counted as its own user" '[[3]]' \
-  "$(tq "$maint" "SELECT count(*) FROM lake_maint.$B WHERE cut = DATE '2026-10-31' AND _load = 'j1'")"
+  "$(tq "$maint" "SELECT count(*) FROM lake_maint_qd_lake.$B WHERE cut = DATE '2026-10-31' AND _load = 'j1'")"
 tq_ok "maint: the superseded load's partition-only DELETE" "$maint" \
-  "DELETE FROM lake_maint.$B WHERE cut = DATE '2026-10-31' AND _load = 'j1'"
+  "DELETE FROM lake_maint_qd_lake.$B WHERE cut = DATE '2026-10-31' AND _load = 'j1'"
 expect "maint: the accepted load is left" '[[3]]' \
-  "$(tq "$admin" "SELECT count(*) FROM lake.$B WHERE _load = 'j2'")"
+  "$(tq "$admin" "SELECT count(*) FROM lake_qd_lake.$B WHERE _load = 'j2'")"
 tq_ok "maint: its dataset's old scratch rows deleted" "$maint" \
-  "DELETE FROM lake_maint.$S WHERE job_id = 'old-job'"
+  "DELETE FROM lake_maint_qd_lake.$S WHERE job_id = 'old-job'"
 expect "maint: another dataset's scratch rows are left" '[["cards"]]' \
-  "$(tq "$admin" "SELECT dataset FROM lake.$S")"
+  "$(tq "$admin" "SELECT dataset FROM lake_qd_lake.$S")"
 
 info "gold data files before: $(files "quality_gold.\"rule_results\$files\"")"
-out=$(tq "$gold" "ALTER TABLE lake_maint.$G EXECUTE optimize(file_size_threshold => '100MB')") \
+out=$(tq "$gold" "ALTER TABLE lake_maint_qd_lake.$G EXECUTE optimize(file_size_threshold => '100MB')") \
   && ok "gold: optimize whole: $out" || info "gold: optimize whole refused: $out"
-out=$(tq "$gold" "ALTER TABLE lake_maint.$G EXECUTE optimize(file_size_threshold => '100MB') WHERE dataset = 'loans'") \
+out=$(tq "$gold" "ALTER TABLE lake_maint_qd_lake.$G EXECUTE optimize(file_size_threshold => '100MB') WHERE dataset = 'loans'") \
   && ok "gold: optimize WHERE dataset: $out" || info "gold: optimize WHERE dataset refused: $out"
 info "gold data files after: $(files "quality_gold.\"rule_results\$files\"")"
-expect "gold: its rows are all there" '[[6]]' "$(tq "$admin" "SELECT count(*) FROM lake.$G")"
+expect "gold: its rows are all there" '[[6]]' "$(tq "$admin" "SELECT count(*) FROM lake_qd_lake.$G")"
 
 [ "$FAILED" = 0 ] && echo "ALL OK" || { echo "SOME CHECKS FAILED"; exit 1; }
