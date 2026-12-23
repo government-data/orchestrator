@@ -74,25 +74,25 @@ fn grants_become_table_rules_with_row_filters() {
     let (doc, _) = document(&core(), &[]);
     let t = tables(&doc);
     let rules = &t[position(&t, "job_rules_loans", ".*")];
-    assert_eq!(rules["catalog"], "lake");
+    assert_eq!(rules["catalog"], "lake_qd_lake");
     assert_eq!(rules["schema"], "quality_gold");
     assert_eq!(rules["privileges"], json!(["INSERT", "DELETE"]));
     assert_eq!(rules["filter"], "dataset IN ('loans')");
     assert!(rules.get("OWNERSHIP").is_none());
     let ana = &t[position(&t, ANA, ".*")];
-    assert_eq!(ana["catalog"], "gold");
+    assert_eq!(ana["catalog"], "gold_qd_lake");
     assert_eq!(ana["filter"], "dataset IN ('loans', 'savings')");
     let nobody = &t[position(&t, "person-00000000-0000-4000-8000-00000000000b", ".*")];
     assert_eq!(nobody["filter"], "false", "no dataset: no row");
     let maint = &t[position(&t, "job_maint_loans", ".*")];
-    assert_eq!(maint["catalog"], "lake_maint");
+    assert_eq!(maint["catalog"], "lake_maint_qd_lake");
     let source = &t[position(&t, "job_source_crm", ".*")];
     assert_eq!(source["catalog"], "src_crm");
     assert!(source.get("schema").is_none());
     // bi-superset reads every row of which datasets have their own
     // dashboard (quality decision 0111) and no row of the rest of gold.
     let own = position(&t, "bi-superset", "(v_)?dataset_dashboards");
-    assert_eq!(t[own]["catalog"], "gold(_[a-z0-9_]+)?");
+    assert_eq!(t[own]["catalog"], "gold_[a-z0-9_]+");
     assert_eq!(t[own]["schema"], "quality_gold");
     assert!(t[own].get("filter").is_none());
     let rest = t
@@ -116,9 +116,12 @@ fn catalogs_queries_sessions_functions_and_procedures() {
             .find(|r| r["user"] == user && r["catalog"] == catalog)
             .map(|r| r["allow"].clone())
     };
-    assert_eq!(access("job_rules_loans", "lake"), Some(json!("all")));
-    assert_eq!(access(ANA, "gold"), Some(json!("read-only")));
-    assert_eq!(access(ANA, "lake"), None);
+    assert_eq!(
+        access("job_rules_loans", "lake_qd_lake"),
+        Some(json!("all"))
+    );
+    assert_eq!(access(ANA, "gold_qd_lake"), Some(json!("read-only")));
+    assert_eq!(access(ANA, "lake_qd_lake"), None);
     assert_eq!(catalogs.last().unwrap(), &json!({"allow": "none"}));
     assert_eq!(
         access("job_catalog", "src_[a-z0-9_]+"),
@@ -164,7 +167,7 @@ fn a_source_user_runs_its_own_catalogs_system_query_and_an_extract_user_its_sour
         // `fingerprint` job (quality decision 0109); not another schema's.
         {"subject": "job_extract_loans", "namespace": "src_crm.*", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": "job_extract_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
+        {"subject": "job_extract_loans", "namespace": "lake_qd_lake.loans_bronze", "tables": ["*"],
          "privileges": ["SELECT"]}
     ])));
     let (doc, invalid) = document(&gs, &[]);
@@ -254,7 +257,7 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
          "privileges": ["SELECT", "INSERT", "DELETE"]},
         {"subject": "job_maint_loans", "namespace": "savings_bronze", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": "job_maint_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
+        {"subject": "job_maint_loans", "namespace": "lake_qd_lake.loans_bronze", "tables": ["*"],
          "privileges": ["SELECT"]},
         {"subject": "job_maint_loans", "namespace": "quality_gold", "tables": ["*"],
          "privileges": ["SELECT", "DELETE"]},
@@ -274,19 +277,19 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
     };
     let owner = json!(["SELECT", "INSERT", "DELETE", "OWNERSHIP"]);
     assert_eq!(
-        privileges("job_maint_loans", "lake_maint", "loans_bronze"),
+        privileges("job_maint_loans", "lake_maint_qd_lake", "loans_bronze"),
         owner
     );
     assert_eq!(
-        privileges("job_maint_loans", "lake_maint", "loans_silver"),
+        privileges("job_maint_loans", "lake_maint_qd_lake", "loans_silver"),
         owner
     );
     let not_own = [
-        ("job_maint_loans", "lake_maint", "savings_bronze"),
-        ("job_maint_loans", "lake", "loans_bronze"),
-        ("job_maint_loans", "lake_maint", "quality_gold"),
-        ("job_maint_gold", "lake_maint", "quality_gold"),
-        ("job_extract_loans", "lake", "loans_bronze"),
+        ("job_maint_loans", "lake_maint_qd_lake", "savings_bronze"),
+        ("job_maint_loans", "lake_qd_lake", "loans_bronze"),
+        ("job_maint_loans", "lake_maint_qd_lake", "quality_gold"),
+        ("job_maint_gold", "lake_maint_qd_lake", "quality_gold"),
+        ("job_extract_loans", "lake_qd_lake", "loans_bronze"),
     ];
     for (user, catalog, schema) in not_own {
         let p = privileges(user, catalog, schema);
@@ -301,9 +304,9 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
         json!([
             {"user": "qd-admin", "owner": true},
             {"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "owner": true},
-            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_bronze",
+            {"user": "job_maint_loans", "catalog": "lake_maint_qd_lake", "schema": "loans_bronze",
              "owner": true},
-            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_silver",
+            {"user": "job_maint_loans", "catalog": "lake_maint_qd_lake", "schema": "loans_silver",
              "owner": true},
             {"owner": false}
         ])
@@ -333,7 +336,7 @@ fn a_console_or_lookup_run_user_is_taken_only_by_its_run_name() {
     let t = tables(&doc);
     let on = |user: String, schema: &str| {
         t.iter()
-            .any(|r| r["user"] == user && r["catalog"] == "lake" && r["schema"] == schema)
+            .any(|r| r["user"] == user && r["catalog"] == "lake_qd_lake" && r["schema"] == schema)
     };
     assert!(on(format!("job_console_{run}"), "loans_silver"));
     assert!(on(format!("job_console_{run}"), "quality_gold"));
@@ -360,7 +363,7 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
         .expect("a silver rule");
     assert_eq!(
         silver,
-        &json!({"user": ANA, "catalog": "gold", "schema": "loans_silver", "table": ".*",
+        &json!({"user": ANA, "catalog": "gold_qd_lake", "schema": "loans_silver", "table": ".*",
             "privileges": ["SELECT"]})
     );
     let gold = t
@@ -377,15 +380,15 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
     let ana: Vec<&Value> = catalogs.iter().filter(|r| r["user"] == ANA).collect();
     assert_eq!(
         ana,
-        [&json!({"user": ANA, "catalog": "gold", "allow": "read-only"})]
+        [&json!({"user": ANA, "catalog": "gold_qd_lake", "allow": "read-only"})]
     );
 
     let refused = grants(json!([
         {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "_silver", "tables": ["*"], "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "lake.loans_silver", "tables": ["*"],
+        {"subject": ANA, "namespace": "lake_qd_lake.loans_silver", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "lake_maint.loans_silver", "tables": ["*"],
+        {"subject": ANA, "namespace": "lake_maint_qd_lake.loans_silver", "tables": ["*"],
          "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "src_crm.*", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "src_crm.dbo", "tables": ["*"], "privileges": ["SELECT"]},

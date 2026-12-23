@@ -4,15 +4,16 @@ use serde_json::{json, Map, Value};
 
 use crate::{subject, Grant, Invalid, Masked, Privilege, Subject};
 
-/// People and Superset: the users that read gold through `gold`.
+/// People and Superset: the users that read gold through a `gold_<b>`.
 const READERS: &str = "person-[0-9a-f-]{36}|bi-superset";
 /// Every job user.
 const JOBS: &str = "job_[a-z0-9_]+";
-/// The warehouses' job catalogs: `lake`, `lake_maint` and a layers bucket's
-/// `lake_<b>`, `lake_maint_<b>`.
-const LAKES: &str = "lake(_[a-z0-9_]+)?";
-/// What people and Superset read: `gold` and a layers bucket's `gold_<b>`.
-const GOLDS: &str = "gold(_[a-z0-9_]+)?";
+/// The buckets' job catalogs: each bucket's `lake_<b>`, `lake_maint_<b>`
+/// (`qd-lake`'s `lake_qd_lake`, `lake_maint_qd_lake`; no unnamed catalog:
+/// core decision 0112's amendment of 2026-12-23).
+const LAKES: &str = "lake_[a-z0-9_]+";
+/// What people and Superset read: each bucket's `gold_<b>`.
+const GOLDS: &str = "gold_[a-z0-9_]+";
 
 /// The document from the core's grants and the engine modules' own; a grant
 /// that does not check is left out and returned, so the caller counts it.
@@ -138,7 +139,8 @@ fn functions(jobs: &[&Grant]) -> Vec<Value> {
 
 /// Who owns which schema: `qd-admin` every one, `job_catalog` the
 /// sources' (a file source's series, quality decision 0114), and a dataset's
-/// maintenance user its own bronze and silver schemas of `lake_maint`, so
+/// maintenance user its own bronze and silver schemas of its bucket's
+/// `lake_maint_<b>`, so
 /// its `prepare` creates them (core decision 0090, ruling of 2026-12-01 on
 /// finding (1)); nobody else any.
 fn schemas(jobs: &[&Grant]) -> Vec<Value> {

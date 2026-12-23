@@ -61,7 +61,7 @@ docker run -d --name "$P-proxy" --network "container:$P-coordinator" --user 1000
   --entryPoints.lake.address=127.0.0.1:9000 --providers.file.filename=/etc/qd/proxy/dynamic.yml >/dev/null
 sleep 3
 admin=$(et_token qd-admin trino https://core.test/api 3600)
-info "catalog: $(grep -h '^iceberg.rest-catalog.*timeout' "$MODULE/trino/etc/catalog/lake.properties" | tr '\n' ' ')"
+info "catalog: $(grep -h '^iceberg.rest-catalog.*timeout' "$MODULE/trino/etc/catalog/lake_qd_lake.properties" | tr '\n' ' ')"
 info "proxy: $(grep -A3 'forwardingTimeouts' "$MODULE/proxy/dynamic.yml" | tail -3 | tr -s ' \n' ' ')"
 
 LONG="INSERT INTO lake.qo_verify.t SELECT a * 4000000 + b * 2000 + c FROM UNNEST(sequence(1, 200)) x(a)

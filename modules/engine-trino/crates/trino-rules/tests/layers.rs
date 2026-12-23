@@ -4,7 +4,7 @@
 
 use proptest::prelude::*;
 use serde_json::{json, Value};
-use trino_rules::{catalog_kind, document, layer_catalogs, CatalogKind, Grant};
+use trino_rules::{catalog_kind, document, layer_catalogs, platform_catalogs, CatalogKind, Grant};
 
 const ANA: &str = "person-00000000-0000-4000-8000-00000000000a";
 
@@ -49,9 +49,30 @@ proptest! {
 
 #[test]
 fn the_platform_s_catalogs_keep_their_kinds() {
-    assert_eq!(catalog_kind("lake"), (CatalogKind::Lake, None));
-    assert_eq!(catalog_kind("lake_maint"), (CatalogKind::Maint, None));
-    assert_eq!(catalog_kind("gold"), (CatalogKind::Gold, None));
+    assert_eq!(
+        catalog_kind("lake_qd_lake"),
+        (CatalogKind::Lake, Some("qd_lake"))
+    );
+    assert_eq!(
+        catalog_kind("lake_maint_qd_lake"),
+        (CatalogKind::Maint, Some("qd_lake"))
+    );
+    assert_eq!(
+        catalog_kind("gold_qd_lake"),
+        (CatalogKind::Gold, Some("qd_lake"))
+    );
+    // No bucket goes unnamed: the bare names are nobody's catalogs.
+    for bare in ["lake", "lake_maint", "gold"] {
+        assert_eq!(catalog_kind(bare).0, CatalogKind::Other, "{bare}");
+    }
+    assert_eq!(
+        platform_catalogs(),
+        [
+            "lake_qd_lake".to_string(),
+            "lake_maint_qd_lake".into(),
+            "gold_qd_lake".into()
+        ]
+    );
     assert_eq!(catalog_kind("src_crm"), (CatalogKind::Source, None));
     assert_eq!(catalog_kind("lakehouse").0, CatalogKind::Other);
     assert_eq!(catalog_kind("golden").0, CatalogKind::Other);
@@ -107,17 +128,26 @@ fn a_bucket_s_grants_are_placed_in_its_catalogs() {
     // Jobs' $refs in every warehouse; Superset lists every gold.
     let refs = tables.iter().find(|r| r["table"] == ".*[$]refs").unwrap();
     let lakes = regex_like(refs["catalog"].as_str().unwrap());
-    for c in ["lake", "lake_maint", "lake_datos_a", "lake_maint_datos_a"] {
+    for c in [
+        "lake_qd_lake",
+        "lake_maint_qd_lake",
+        "lake_datos_a",
+        "lake_maint_datos_a",
+    ] {
         assert!(lakes(c), "{c}");
     }
-    assert!(!lakes("gold") && !lakes("gold_datos_a") && !lakes("src_crm"));
+    assert!(
+        !lakes("lake") && !lakes("gold_qd_lake") && !lakes("gold_datos_a") && !lakes("src_crm")
+    );
     let catalogs = doc["catalogs"].as_array().unwrap();
     let superset = catalogs
         .iter()
         .find(|r| r["user"] == "bi-superset")
         .unwrap();
     let golds = regex_like(superset["catalog"].as_str().unwrap());
-    assert!(golds("gold") && golds("gold_datos_a") && !golds("lake_datos_a"));
+    assert!(
+        !golds("gold") && golds("gold_qd_lake") && golds("gold_datos_a") && !golds("lake_datos_a")
+    );
     assert!(catalogs
         .iter()
         .any(|r| r["user"] == ANA && r["catalog"] == "gold_datos_a" && r["allow"] == "read-only"));
@@ -154,18 +184,15 @@ fn regex_like(pattern: &str) -> impl Fn(&str) -> bool + '_ {
     move |c: &str| {
         pattern
             .split('|')
-            .any(|alt| match alt.strip_suffix("(_[a-z0-9_]+)?") {
-                Some(base) => {
-                    c == base
-                        || c.strip_prefix(base)
-                            .and_then(|r| r.strip_prefix('_'))
-                            .is_some_and(|r| {
-                                !r.is_empty()
-                                    && r.bytes().all(|b| {
-                                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'
-                                    })
-                            })
-                }
+            .any(|alt| match alt.strip_suffix("_[a-z0-9_]+") {
+                Some(base) => c
+                    .strip_prefix(base)
+                    .and_then(|r| r.strip_prefix('_'))
+                    .is_some_and(|r| {
+                        !r.is_empty()
+                            && r.bytes()
+                                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                    }),
                 None => c == alt,
             })
     }

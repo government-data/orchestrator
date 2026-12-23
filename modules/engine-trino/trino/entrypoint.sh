@@ -7,7 +7,8 @@
 #   - the internal communication's shared secret and the lake user's keys
 #     are read from their secret files into the environment Trino reads
 #     (`${ENV:…}`), never printed;
-#   - the static catalogs are copied where `CREATE CATALOG` writes;
+#   - the static catalogs (qd-lake's, named after it) are copied where
+#     `CREATE CATALOG` writes, and the unnamed ones of before removed;
 #   - the core's public keys for audience `trino` are kept as one PEM file
 #     per key id, read again every few minutes;
 #   - with TRINO_TIER `auto` (the default), the installation's Trino workers
@@ -94,6 +95,12 @@ spill-compression-codec=LZ4
 retry-policy=${TRINO_RETRY_POLICY}
 PROPS
 cp "$MODULE"/etc/catalog/*.properties /data/trino/catalog/
+# qd-lake's catalogs were `lake`, `lake_maint` and `gold` before they took
+# its name (core decision 0112, amendment of 2026-12-23): an installation
+# updated from then drops the old files, so no catalog is left unnamed. The
+# tables are the same (a catalog is configuration over the lake).
+rm -f /data/trino/catalog/lake.properties /data/trino/catalog/lake_maint.properties \
+  /data/trino/catalog/gold.properties
 
 secret() { # the first line of a secret file
   local line
