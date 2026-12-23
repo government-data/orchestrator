@@ -1,7 +1,7 @@
 //! The per-table mutex (core decision 0090, point 4; ruling 92(b)): the
 //! core marks each statement that needs one writer per table with a signed
 //! `lock`, the table's name `<catalog>.<schema>.<table>` (for gold,
-//! `lake.quality_gold.<table>`). One writer per table at a time, held only
+//! `lake_<bucket>.quality_gold.<table>`). One writer per table at a time, held only
 //! around the writes (point 4: "only the final insert, flip and delete of
 //! a job wait for the lock"): a statement takes its table's lock just
 //! before it runs and gives it back right after; statements in order one
@@ -239,7 +239,7 @@ mod bucket_lock_tests {
 
     #[test]
     fn a_layers_bucket_s_tables_take_locks() {
-        assert!(is_table_lock("lake.quality_gold.run_summary"));
+        assert!(is_table_lock("lake_qd_lake.quality_gold.run_summary"));
         let long = format!("lake_maint_{}.ventas_bronze.ventas", "a".repeat(63));
         assert!(is_table_lock(&long));
         assert!(!is_table_lock(&format!("lake_{}.s.t", "a".repeat(76))));
