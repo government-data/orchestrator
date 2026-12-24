@@ -16,5 +16,9 @@ release, with the image's digest and the package's SHA-256. Each module has
 its own publish role, named by the repository variable
 `AWS_PUBLISH_ROLE_ORCHESTRATOR` or `AWS_PUBLISH_ROLE_ENGINE_TRINO` (from
 quality-sdk's `infra/aws` output `module_publish_role_arns`), and
-`AWS_REGION`. engine-trino's mirrored `trino` and `proxy` images are not
-built here: they are mirrored with quality-sdk's `tools/mirror-image.sh`.
+`AWS_REGION`. engine-trino's `proxy` image is not built here: it is
+mirrored with quality-sdk's `tools/mirror-image.sh`. Its `trino` image is
+Trino 484 with the platform's plugins only (`images/trino/Dockerfile`; no
+Kafka and the other connectors upstream ships), which a person builds and
+pushes into engine-trino's and query-trino's repositories with one digest:
+`tools/push-trino-image.sh <registry> <tag>`.
