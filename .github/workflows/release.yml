@@ -15,9 +15,11 @@ name: Release
 #
 # GitHub's OIDC token is exchanged for the module's own role
 # (`government-data-publish-<module>`), which trusts only that module's tag
-# prefix and may push only to that module's own image. The mirrored images
-# (engine-trino's trino and proxy) are never touched here: a person mirrors
-# them with quality-sdk's tools/mirror-image.sh. Nothing is written to S3:
+# prefix and may push only to that module's own image. engine-trino's other
+# images are never touched here: a person mirrors the proxy with
+# quality-sdk's tools/mirror-image.sh and pushes the platform's Trino
+# (images/trino) into engine-trino's and query-trino's repositories with
+# tools/push-trino-image.sh. Nothing is written to S3:
 # the package reaches an index through `qsdk publish`. One repository, two
 # roles: the repository variables AWS_PUBLISH_ROLE_ORCHESTRATOR and
 # AWS_PUBLISH_ROLE_ENGINE_TRINO name them, AWS_REGION their region.
