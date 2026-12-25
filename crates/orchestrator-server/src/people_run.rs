@@ -21,6 +21,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
+use crate::people_runs::unseen_run;
+use crate::people_sight::allow_seeing;
 use crate::people_views::one;
 use crate::{Clock, EnginePort, PeopleState, Person, RUN_WORKFLOW};
 
@@ -81,9 +83,9 @@ async fn run_now<C: Clock>(
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    let person = match s.people.allow(&headers, RUN_WORKFLOW).await {
-        Ok(person) => person,
-        Err(refused) => return refused.into_response(),
+    let (person, sight) = match allow_seeing(&s, &headers, RUN_WORKFLOW).await {
+        Ok(seen) => seen,
+        Err(refused) => return *refused,
     };
     let Some(over) = over_parameters(&body) else {
         return error(
@@ -92,8 +94,8 @@ async fn run_now<C: Clock>(
         );
     };
     let flow = match s.port.store.flow(&id).await {
-        Ok(Some(flow)) => flow,
-        Ok(None) | Err(StoreError::Invalid(_)) => {
+        Ok(Some(flow)) if sight.flow(&flow.id, &flow.folder_id) => flow,
+        Ok(Some(_) | None) | Err(StoreError::Invalid(_)) => {
             return error(StatusCode::NOT_FOUND, "no such flow")
         }
         Err(e) => return failed(&e),
@@ -133,8 +135,22 @@ async fn cancel<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, RUN_WORKFLOW).await {
-        return refused.into_response();
+    let sight = match allow_seeing(&s, &headers, RUN_WORKFLOW).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Some(unseen) = unseen_run(&s, &sight, &id).await {
+        return unseen;
+    }
+    match s.port.store.run_view(&id).await {
+        Ok(Some(run)) if run.flow_owner.is_some() => {
+            return error(
+                StatusCode::CONFLICT,
+                "its module starts and stops this flow's runs",
+            );
+        }
+        Ok(_) => {}
+        Err(e) => return failed(&e),
     }
     let cancelled = match s.port.store.cancel(&id, s.port.clock.now()).await {
         Ok(cancelled) => cancelled,

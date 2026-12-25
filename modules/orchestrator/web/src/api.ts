@@ -137,6 +137,8 @@ export interface Run {
   counts: Record<string, unknown> | null;
   /** What its module says it is about (`dataset`, `cut`…). */
   labels?: Record<string, string>;
+  /** The module that keeps its flow, which starts and stops its runs. */
+  owner?: string | null;
 }
 
 export interface RunFilter {

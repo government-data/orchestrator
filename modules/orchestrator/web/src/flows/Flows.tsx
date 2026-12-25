@@ -93,7 +93,8 @@ export const Flows = () => {
   const allShown = () => shown().length > 0 && shown().every((f) => selected().has(f.id));
   const pauseChosen = (paused: boolean) =>
     act("batch", async () => {
-      await Promise.all(chosen().map((f) => api.pauseFlow(f.id, paused)));
+      // A module's flow is its module's to pause: left out.
+      await Promise.all(chosen().filter((f) => !f.owner).map((f) => api.pauseFlow(f.id, paused)));
       setSelected(new Set<string>());
     });
 
@@ -463,19 +464,28 @@ const FlowRow = (props: {
           <RowButton
             icon="stop"
             tone="danger"
-            label={open() ? t("flows.cancelRun") : t("flows.nothingToCancel")}
+            label={
+              f().owner
+                ? t("flows.byModule", { owner: f().owner })
+                : open()
+                  ? t("flows.cancelRun")
+                  : t("flows.nothingToCancel")
+            }
             busy={props.busy(`cancel:${f().id}`)}
-            disabled={!open()}
+            disabled={!open() || !!f().owner}
             onClick={props.onCancel}
           />
           <RowButton
             icon={f().paused_at ? "resume" : "pause"}
             label={
-              f().paused_at
-                ? t("flows.resumeFlow", { name: f().name })
-                : t("flows.pauseFlow", { name: f().name })
+              f().owner
+                ? t("flows.byModule", { owner: f().owner })
+                : f().paused_at
+                  ? t("flows.resumeFlow", { name: f().name })
+                  : t("flows.pauseFlow", { name: f().name })
             }
             busy={props.busy(`pause:${f().id}`)}
+            disabled={!!f().owner}
             onClick={props.onPause}
           />
           <RowLink

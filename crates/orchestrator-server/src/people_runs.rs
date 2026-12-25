@@ -1,5 +1,6 @@
 //! What people read of runs (decision 0011, step 6), behind
-//! `orchestrator:ViewFlows`: a run is shown without its parameters or who
+//! `orchestrator:ViewFlows` and, for a module's guarded flow, its
+//! permission ([`crate::people_sight`]: else as if it did not exist): a run is shown without its parameters or who
 //! started it, and its log is the run's technical log, as its runner sent
 //! it.
 //!
@@ -24,7 +25,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
-use crate::people_views::one;
+use crate::people_sight::{allow_seeing, Sight};
+use crate::people_views::{not_found, one};
 use crate::{Clock, PeopleState, VIEW_FLOWS};
 
 /// Runs on a page by default, and at most.
@@ -52,6 +54,7 @@ pub(crate) fn run_json(r: &RunView) -> Value {
         "runner": r.runner, "progress_fraction": r.progress_fraction,
         "cancel_requested": r.cancel_requested, "interruption": r.interruption,
         "error_class": r.error_class, "counts": r.counts, "labels": r.labels,
+        "owner": r.flow_owner,
     })
 }
 
@@ -70,7 +73,7 @@ struct RunsQuery {
 }
 
 impl RunsQuery {
-    fn filter(self) -> Result<RunFilter, String> {
+    fn filter(self, sight: &Sight) -> Result<RunFilter, String> {
         let state = match self.state.as_deref() {
             Some(raw) => Some(RunState::parse(raw).map_err(|_| "state: not a run's state")?),
             None => None,
@@ -91,6 +94,8 @@ impl RunsQuery {
             from: self.from,
             to: self.to,
             label,
+            hidden_folders: sight.hidden_folders(),
+            hidden_flows: sight.hidden_flows(),
             limit,
             offset: self.offset.unwrap_or(0),
         })
@@ -112,13 +117,14 @@ async fn runs<C: Clock>(
     headers: HeaderMap,
     query: Result<Query<RunsQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a runs query");
     };
-    let filter = match q.filter() {
+    let filter = match q.filter(&sight) {
         Ok(filter) => filter,
         Err(why) => return error(StatusCode::BAD_REQUEST, &why),
     };
@@ -136,12 +142,33 @@ async fn run<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     one(s.port.store.run_view(&id).await, "run", |run| {
-        Json(run_json(&run)).into_response()
+        if sight.flow(&run.flow_id, &run.folder_id) {
+            Json(run_json(&run)).into_response()
+        } else {
+            not_found("run")
+        }
     })
+}
+
+/// Why the run `id` is not shown to whoever sees `sight`, if it is not:
+/// it does not exist, or its flow is hidden (404 alike).
+pub(crate) async fn unseen_run<C: Clock>(
+    s: &PeopleState<C>,
+    sight: &Sight,
+    id: &str,
+) -> Option<Response> {
+    match s.port.store.run_view(id).await {
+        Ok(Some(run)) if sight.flow(&run.flow_id, &run.folder_id) => None,
+        Ok(Some(_) | None) | Err(orchestrator_postgres::StoreError::Invalid(_)) => {
+            Some(not_found("run"))
+        }
+        Err(e) => Some(failed(&e)),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -156,8 +183,12 @@ async fn logs<C: Clock>(
     Path(id): Path<String>,
     query: Result<Query<LogsQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Some(unseen) = unseen_run(&s, &sight, &id).await {
+        return unseen;
     }
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a logs query");

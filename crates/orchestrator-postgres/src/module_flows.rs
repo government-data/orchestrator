@@ -12,13 +12,15 @@ use orchestration_model::EngineLine;
 use sqlx::Row;
 
 use crate::flows::signed;
-use crate::{PgStore, StoreError};
+use crate::{Permission, PgStore, StoreError};
 
 /// A module's folder (its process), by key.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeclaredFolder {
     pub key: String,
     pub name: String,
+    /// What a person must hold to see it, its flows and their runs.
+    pub permission: Option<Permission>,
 }
 
 /// A module's flow (its task), by key, in the folder of key `folder`.
@@ -30,6 +32,9 @@ pub struct DeclaredFlow {
     pub description: String,
     /// Keys of the module's flows whose runs of the day it waits for.
     pub waits_for: Vec<String>,
+    /// What a person must hold to see it and its runs, besides its
+    /// folder's.
+    pub permission: Option<Permission>,
 }
 
 /// Every folder and flow a module keeps now.
@@ -84,13 +89,20 @@ impl PgStore {
         let mut folders = HashMap::new();
         for f in &d.folders {
             let id: String = sqlx::query_scalar(
-                "INSERT INTO folders (name, owner, owner_key) VALUES ($1, $2, $3)
+                "INSERT INTO folders (name, owner, owner_key, permission_action,
+                                      permission_resource)
+                 VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (owner, owner_key) WHERE owner IS NOT NULL
-                 DO UPDATE SET name = EXCLUDED.name RETURNING id::text",
+                 DO UPDATE SET name = EXCLUDED.name,
+                               permission_action = EXCLUDED.permission_action,
+                               permission_resource = EXCLUDED.permission_resource
+                 RETURNING id::text",
             )
             .bind(&f.name)
             .bind(&d.owner)
             .bind(&f.key)
+            .bind(f.permission.as_ref().map(|p| p.action.as_str()))
+            .bind(f.permission.as_ref().map(|p| p.resource.as_str()))
             .fetch_one(&mut *tx)
             .await?;
             folders.insert(f.key.as_str(), id);
@@ -102,19 +114,25 @@ impl PgStore {
                 .ok_or_else(|| StoreError::Invalid(format!("{}: no folder {}", f.key, f.folder)))?;
             let row = sqlx::query(
                 "INSERT INTO flows (folder_id, name, description, engine, line, kind, parameters,
-                                    timeout_secs, allow_overlap, owner, owner_key, waits_for)
-                 VALUES ($1::uuid, $2, $3, $4, $5, 'chain', '{}', $6, true, $7, $8, $9)
+                                    timeout_secs, allow_overlap, owner, owner_key, waits_for,
+                                    permission_action, permission_resource)
+                 VALUES ($1::uuid, $2, $3, $4, $5, 'chain', '{}', $6, true, $7, $8, $9, $10, $11)
                  ON CONFLICT (owner, owner_key) WHERE owner IS NOT NULL DO UPDATE
                     SET folder_id = EXCLUDED.folder_id, name = EXCLUDED.name,
                         description = EXCLUDED.description, engine = EXCLUDED.engine,
                         line = EXCLUDED.line, timeout_secs = EXCLUDED.timeout_secs,
-                        waits_for = EXCLUDED.waits_for, enabled = true, updated_at = now()
+                        waits_for = EXCLUDED.waits_for,
+                        permission_action = EXCLUDED.permission_action,
+                        permission_resource = EXCLUDED.permission_resource,
+                        enabled = true, updated_at = now()
                   WHERE (flows.folder_id, flows.name, flows.description, flows.engine,
-                         flows.line, flows.timeout_secs, flows.waits_for, flows.enabled)
+                         flows.line, flows.timeout_secs, flows.waits_for,
+                         flows.permission_action, flows.permission_resource, flows.enabled)
                         IS DISTINCT FROM
                         (EXCLUDED.folder_id, EXCLUDED.name, EXCLUDED.description,
                          EXCLUDED.engine, EXCLUDED.line, EXCLUDED.timeout_secs,
-                         EXCLUDED.waits_for, true)
+                         EXCLUDED.waits_for, EXCLUDED.permission_action,
+                         EXCLUDED.permission_resource, true)
                  RETURNING (xmax = 0) AS made",
             )
             .bind(folder)
@@ -126,6 +144,8 @@ impl PgStore {
             .bind(&d.owner)
             .bind(&f.key)
             .bind(&f.waits_for)
+            .bind(f.permission.as_ref().map(|p| p.action.as_str()))
+            .bind(f.permission.as_ref().map(|p| p.resource.as_str()))
             .fetch_optional(&mut *tx)
             .await?;
             match row.map(|r| r.try_get::<bool, _>("made")).transpose()? {

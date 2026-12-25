@@ -108,7 +108,6 @@ export const FlowDetail = () => {
                 >
                   <Icon name="play" /> {t("flow.runWith")}
                 </button>
-              </Show>
               <button
                 type="button"
                 class="btn btn--danger"
@@ -127,6 +126,7 @@ export const FlowDetail = () => {
               >
                 <Icon name={f().paused_at ? "resume" : "pause"} /> {f().paused_at ? t("flow.resume") : t("flow.pause")}
               </button>
+              </Show>
               <Show when={hasVersions(f().engine)}>
                 <button
                   type="button"

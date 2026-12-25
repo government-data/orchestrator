@@ -1,5 +1,6 @@
 //! What people read of flows (decision 0011, step 6): folders and flows,
-//! behind `orchestrator:ViewFlows`.
+//! behind `orchestrator:ViewFlows`, those a module guards only for whoever
+//! holds its permission ([`crate::people_sight`]).
 //!
 //! | Call                      | Does                                     |
 //! | ------------------------- | ---------------------------------------- |
@@ -22,6 +23,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
+use crate::people_sight::allow_seeing;
 use crate::{Clock, PeopleState, VIEW_FLOWS};
 
 pub(crate) fn routes<C: Clock + Clone>(state: Arc<PeopleState<C>>) -> Router {
@@ -54,11 +56,15 @@ pub(crate) fn one<T>(
 }
 
 async fn folders<C: Clock>(State(s): Shared<C>, headers: HeaderMap) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     match s.port.store.folders().await {
-        Ok(folders) => Json(json!({ "folders": folders })).into_response(),
+        Ok(mut folders) => {
+            folders.retain(|f| sight.folder(&f.id));
+            Json(json!({ "folders": folders })).into_response()
+        }
         Err(e) => failed(&e),
     }
 }
@@ -73,12 +79,16 @@ async fn flows<C: Clock>(
     headers: HeaderMap,
     query: Result<Query<FlowsQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a flows query");
     };
+    if q.folder.as_deref().is_some_and(|f| !sight.folder(f)) {
+        return not_found("folder");
+    }
     let flows = match s.port.store.flows(q.folder.as_deref()).await {
         Ok(flows) => flows,
         Err(StoreError::Invalid(_)) => return not_found("folder"),
@@ -98,6 +108,7 @@ async fn flows<C: Clock>(
     };
     let flows: Vec<Value> = flows
         .into_iter()
+        .filter(|flow| sight.flow(&flow.id, &flow.folder_id))
         .map(|flow| {
             let summary = by_flow.remove(&flow.id).map(|sum| summary_json(&sum));
             let module = facts.get(&flow.id);
@@ -143,11 +154,13 @@ async fn flow<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let flow = match s.port.store.flow(&id).await {
-        Ok(Some(flow)) => flow,
+        Ok(Some(flow)) if sight.flow(&flow.id, &flow.folder_id) => flow,
+        Ok(Some(_)) => return not_found("flow"),
         Ok(None) | Err(StoreError::Invalid(_)) => return not_found("flow"),
         Err(e) => return failed(&e),
     };

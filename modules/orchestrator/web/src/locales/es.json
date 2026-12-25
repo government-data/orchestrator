@@ -90,7 +90,7 @@
     "resumeSelected": "Reanudar",
     "clearSelection": "Quitar la selección",
     "details": "Ver el task",
-    "byModule": "El módulo {{owner}} inicia sus ejecuciones"
+    "byModule": "El módulo {{owner}} inicia, detiene y pausa sus ejecuciones"
   },
   "pager": {
     "label": "Páginas",
@@ -219,7 +219,7 @@
     "keptByCoreHelp": "La mantiene el core: solo él la cambia",
     "runOf": "Ejecución del {{date}}",
     "openRun": "Abrir en su página",
-    "ownedBy": "Gestionado por el módulo {{owner}}: el módulo inicia sus ejecuciones; no se ejecuta a mano.",
+    "ownedBy": "Gestionado por el módulo {{owner}}: el módulo inicia, detiene y pausa sus ejecuciones; no se manejan a mano.",
     "waitsFor": "Espera a",
     "waitsForHelp": "Su corte del día espera al de estos tasks"
   }

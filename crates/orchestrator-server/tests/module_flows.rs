@@ -15,7 +15,8 @@ use common::harness;
 use common::people::{call, people_app};
 use orchestrator_postgres::RunFilter;
 use orchestrator_server::{
-    chains_router, EnginePort, PortState, Scheduler, CLIENT_CERT_INFO, RUN_WORKFLOW, VIEW_FLOWS,
+    chains_router, EnginePort, PortState, Scheduler, CLIENT_CERT_INFO, MANAGE_FLOWS,
+    MANAGE_SCHEDULES, RUN_WORKFLOW, VIEW_FLOWS,
 };
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -292,4 +293,164 @@ async fn a_declaration_taking_a_persons_folder_name_is_refused() {
     bad["flows"][0]["folder"] = json!("source:other");
     let (status, _) = send(&c, Method::PUT, "/internal/module-flows", &bad).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+/// Two sources' processes and the platform's, each guarded by
+/// `quality:ViewSources` on its source (every source for the platform's),
+/// and an unguarded one; a chain on each source's table.
+async fn guarded(h: &common::Harness, c: &Core) -> (String, String) {
+    let view = |resource: &str| json!({"action": "quality:ViewSources", "resource": resource});
+    let body = json!({
+        "owner": "quality", "engine": "fake-engine", "line": "-", "timeout_secs": 3600,
+        "folders": [
+            {"key": "source:erp", "name": "Calidad · erp", "permission": view("source/erp")},
+            {"key": "source:crm", "name": "Calidad · crm", "permission": view("source/crm")},
+            {"key": "platform", "name": "Calidad · plataforma", "permission": view("source/*")},
+            {"key": "open", "name": "Calidad · abierta"},
+        ],
+        "flows": [
+            {"key": "dataset:sales", "folder": "source:erp", "name": "sales"},
+            {"key": "dataset:leads", "folder": "source:crm", "name": "leads"},
+            {"key": "platform:install", "folder": "platform", "name": "instalación de gold"},
+            {"key": "open:x", "folder": "open", "name": "x"},
+        ],
+    });
+    let (status, done) = send(c, Method::PUT, "/internal/module-flows", &body).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    for (job, flow, dataset) in [
+        ("j-1", "dataset:sales", "sales"),
+        ("j-2", "dataset:leads", "leads"),
+    ] {
+        let labels = json!({"dataset": dataset, "kind": "cut"});
+        let (status, started) = send(
+            c,
+            Method::POST,
+            "/internal/chains",
+            &chain(job, flow, labels),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{started}");
+    }
+    Scheduler::new(h.store.clone(), h.clock.clone())
+        .tick()
+        .await
+        .unwrap();
+    let id = |k: &str| done["flows"][k].as_str().unwrap().to_string();
+    (id("dataset:sales"), id("dataset:leads"))
+}
+
+async fn get(app: &axum::Router, uri: &str) -> (StatusCode, Value) {
+    call(app, Method::GET, uri, true, Value::Null).await
+}
+
+fn names(list: &Value, key: &str) -> Vec<String> {
+    let mut out: Vec<String> = list[key]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| {
+            i["name"]
+                .as_str()
+                .unwrap_or_else(|| i["flow_name"].as_str().unwrap())
+                .to_string()
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+#[tokio::test]
+async fn a_guarded_process_is_seen_only_by_whoever_holds_its_permission() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    let (sales, leads) = guarded(&h, &c).await;
+    let (app, person) = people_app(&h);
+    person.holds(&[VIEW_FLOWS, RUN_WORKFLOW, MANAGE_FLOWS, MANAGE_SCHEDULES]);
+    person.allows_on("quality:ViewSources", &["source/erp"], false);
+
+    let (_, folders) = get(&app, "/api/v1/folders").await;
+    assert_eq!(
+        names(&folders, "folders"),
+        ["Calidad · abierta", "Calidad · erp"]
+    );
+    let (_, flows) = get(&app, "/api/v1/flows").await;
+    assert_eq!(names(&flows, "flows"), ["sales", "x"]);
+    let leads_folder = h.store.flow(&leads).await.unwrap().unwrap().folder_id;
+    let (status, _) = get(&app, &format!("/api/v1/flows?folder={leads_folder}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = get(&app, &format!("/api/v1/flows/{leads}")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "as if it did not exist");
+    let (status, _) = get(&app, &format!("/api/v1/flows/{sales}")).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (_, runs) = get(&app, "/api/v1/runs").await;
+    assert_eq!(
+        (runs["total"].as_u64(), names(&runs, "runs")),
+        (Some(1), vec!["sales".to_string()])
+    );
+    let (_, by_label) = get(&app, "/api/v1/runs?label=dataset:leads").await;
+    assert_eq!(by_label["total"].as_u64(), Some(0));
+    let all = h.store.runs_page(&filter(None)).await.unwrap();
+    let run_of = |flow: &str| {
+        all.rows
+            .iter()
+            .find(|r| r.flow_id == flow)
+            .unwrap()
+            .id
+            .clone()
+    };
+    let (hidden, seen) = (run_of(&leads), run_of(&sales));
+    for uri in [
+        format!("/api/v1/runs/{hidden}"),
+        format!("/api/v1/runs/{hidden}/logs"),
+        format!("/api/v1/flows/{leads}/schedules"),
+    ] {
+        let (status, _) = get(&app, &uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    let (status, run) = get(&app, &format!("/api/v1/runs/{seen}")).await;
+    assert_eq!(
+        (status, run["owner"].as_str()),
+        (StatusCode::OK, Some("quality"))
+    );
+
+    // Writes: hidden is not found; a module's flow is its module's.
+    for (method, uri, want) in [
+        (
+            Method::POST,
+            format!("/api/v1/runs/{hidden}/cancel"),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::POST,
+            format!("/api/v1/runs/{seen}/cancel"),
+            StatusCode::CONFLICT,
+        ),
+        (
+            Method::PUT,
+            format!("/api/v1/flows/{leads}/pause"),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            Method::PUT,
+            format!("/api/v1/flows/{sales}/pause"),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let (status, _) = call(&app, method, &uri, true, json!({})).await;
+        assert_eq!(status, want, "{uri}");
+    }
+
+    // Every source: the platform's too; the `admin` role: everything.
+    person.allows_on("quality:ViewSources", &["source/*"], false);
+    let (_, folders) = get(&app, "/api/v1/folders").await;
+    assert_eq!(folders["folders"].as_array().unwrap().len(), 4);
+    person.allows_on("quality:Other", &[], true);
+    let (_, runs) = get(&app, "/api/v1/runs").await;
+    assert_eq!(runs["total"].as_u64(), Some(2));
+    // Nothing held on quality's resources: only the unguarded process.
+    person.allows_on("quality:Other", &["*"], false);
+    let (_, folders) = get(&app, "/api/v1/folders").await;
+    assert_eq!(names(&folders, "folders"), ["Calidad · abierta"]);
 }

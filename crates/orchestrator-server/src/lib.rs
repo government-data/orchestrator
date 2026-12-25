@@ -2,6 +2,7 @@
 //! schedules and looks after runs, and the engine port that engine modules'
 //! runners pull their runs from. It never names an engine.
 
+mod access;
 mod clock;
 mod core_api;
 mod core_calls;
@@ -29,6 +30,7 @@ mod people_http;
 mod people_run;
 mod people_runs;
 mod people_schedules;
+mod people_sight;
 mod people_views;
 mod port;
 mod removal;
@@ -42,6 +44,7 @@ mod token;
 mod web;
 mod web_auth;
 
+pub use access::{Effect, Held, Statement};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use core_api::{
     CoreToken, HttpEffectiveActions, HttpMachineList, HttpModuleList, MachineClient, CORE_AUDIENCE,
@@ -71,8 +74,8 @@ pub use module_flows::ModuleFlowsAsked;
 pub use modules::{installed_lines, ModuleList};
 pub use outbox::{send_outbox, OutboxSent};
 pub use people::{
-    person_of, CachedActions, EffectiveActions, OidcPeople, People, Person, PersonTokens, Refused,
-    IMPORT_FLOWS, MANAGE_FLOWS, MANAGE_SCHEDULES, RUN_WORKFLOW, VIEW_FLOWS,
+    person_of, CachedActions, Effective, EffectiveActions, OidcPeople, People, Person,
+    PersonTokens, Refused, IMPORT_FLOWS, MANAGE_FLOWS, MANAGE_SCHEDULES, RUN_WORKFLOW, VIEW_FLOWS,
 };
 pub use people_http::{people_router, PeopleState};
 pub use port::{runner_of, EnginePort, Machine, PortError};

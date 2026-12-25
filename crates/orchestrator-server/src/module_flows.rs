@@ -6,12 +6,17 @@
 //!
 //! | Call | Answers |
 //! | --- | --- |
-//! | `PUT /internal/module-flows` `{"owner", "engine", "line", "timeout_secs", "folders": [{"key", "name"}], "flows": [{"key", "folder", "name", "description"?, "waits_for"?: [key]}]}` | `200 {"flows": {key: id}, "made", "changed", "retired", "deleted", "kept_open"}`; `409` a name is a person's folder's or taken twice; `422` not valid |
+//! | `PUT /internal/module-flows` `{"owner", "engine", "line", "timeout_secs", "folders": [{"key", "name", "permission"?}], "flows": [{"key", "folder", "name", "description"?, "waits_for"?: [key], "permission"?}]}` | `200 {"flows": {key: id}, "made", "changed", "retired", "deleted", "kept_open"}`; `409` a name is a person's folder's or taken twice; `422` not valid |
 //!
 //! Every flow is of kind `chain`, may overlap (the engine's pools bound
 //! it) and continues an interrupted run, as the core's flow does. People
 //! cannot run it by hand and the notifications leave it out: its module
 //! starts its chains and tells of them.
+//!
+//! A `permission` (`{"action", "resource"}`, an action of the owner on one
+//! of its resources, `<kind>/*` for every one) makes the folder or flow, its
+//! runs and logs seen only by whoever holds it too
+//! ([`crate::people_sight`]).
 
 use std::sync::Arc;
 
@@ -20,7 +25,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use orchestration_model::{EngineLine, EngineName, Line};
-use orchestrator_postgres::{Declared, DeclaredFlow, DeclaredFolder, StoreError};
+use orchestrator_postgres::{Declared, DeclaredFlow, DeclaredFolder, Permission, StoreError};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -32,11 +37,21 @@ const MAX_FOLDERS: usize = 1000;
 const MAX_FLOWS: usize = 5000;
 const MAX_WAITS: usize = 32;
 
+/// What a person must hold to see a folder or flow.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PermissionAsked {
+    pub action: String,
+    pub resource: String,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FolderAsked {
     pub key: String,
     pub name: String,
+    #[serde(default)]
+    pub permission: Option<PermissionAsked>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -49,6 +64,8 @@ pub struct FlowAsked {
     pub description: String,
     #[serde(default)]
     pub waits_for: Vec<String>,
+    #[serde(default)]
+    pub permission: Option<PermissionAsked>,
 }
 
 /// A module's declaration.
@@ -74,6 +91,29 @@ fn text(what: &str, value: &str, max: usize) -> Result<(), String> {
     let ok = (1..=max).contains(&value.len()) && !value.chars().any(char::is_control);
     ok.then_some(())
         .ok_or_else(|| format!("{what}: 1 to {max} bytes, no control character"))
+}
+
+/// A permission, checked: an action of `owner` (`owner:Name`) and a
+/// resource.
+fn permission(owner: &str, asked: Option<PermissionAsked>) -> Result<Option<Permission>, String> {
+    let Some(p) = asked else {
+        return Ok(None);
+    };
+    let name = p
+        .action
+        .strip_prefix(owner)
+        .and_then(|n| n.strip_prefix(':'));
+    let ok = name.is_some_and(|n| {
+        (1..=64).contains(&n.len()) && n.bytes().all(|b| b.is_ascii_alphanumeric())
+    });
+    if !ok {
+        return Err(format!("permission.action: an action of {owner}"));
+    }
+    text("permission.resource", &p.resource, 300)?;
+    Ok(Some(Permission {
+        action: p.action,
+        resource: p.resource,
+    }))
 }
 
 /// The declaration, checked.
@@ -103,6 +143,7 @@ pub(crate) fn checked(asked: ModuleFlowsAsked) -> Result<Declared, String> {
         folders.push(DeclaredFolder {
             key: f.key,
             name: f.name,
+            permission: permission(&asked.owner, f.permission)?,
         });
     }
     let mut flows = Vec::with_capacity(asked.flows.len());
@@ -131,6 +172,7 @@ pub(crate) fn checked(asked: ModuleFlowsAsked) -> Result<Declared, String> {
             name: f.name,
             description: f.description,
             waits_for: f.waits_for,
+            permission: permission(&asked.owner, f.permission)?,
         });
     }
     Ok(Declared {
@@ -218,5 +260,32 @@ mod tests {
         let mut bad = asked();
         bad.folders[0].name = "a\nb".into();
         assert!(checked(bad).is_err());
+    }
+
+    #[test]
+    fn a_permission_names_an_action_of_the_owner() {
+        let with = |action: &str| {
+            let mut a = asked();
+            a.folders[0].permission = Some(PermissionAsked {
+                action: action.into(),
+                resource: "source/s".into(),
+            });
+            checked(a)
+        };
+        let d = with("quality:ViewSources").unwrap();
+        let p = d.folders[0].permission.clone().unwrap();
+        assert_eq!(
+            (p.action.as_str(), p.resource.as_str()),
+            ("quality:ViewSources", "source/s")
+        );
+        assert!(d.flows[0].permission.is_none());
+        for bad in [
+            "orchestrator:ViewFlows",
+            "quality:",
+            "quality:View*",
+            "ViewSources",
+        ] {
+            assert!(with(bad).is_err(), "{bad}");
+        }
     }
 }

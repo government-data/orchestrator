@@ -24,6 +24,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
+use crate::people_sight::{allow_seeing, Sight};
 use crate::people_views::one;
 use crate::{Clock, PeopleState, MANAGE_SCHEDULES, VIEW_FLOWS};
 
@@ -49,12 +50,12 @@ fn schedule_json(s: &Schedule) -> Value {
     })
 }
 
-/// Why the flow `id` cannot be used, if it cannot: a value that is no id
-/// is not found.
-async fn no_flow<C: Clock>(s: &PeopleState<C>, id: &str) -> Option<Response> {
+/// Why the flow `id` cannot be used, if it cannot: a value that is no id,
+/// or a flow `sight` hides, is not found.
+async fn no_flow<C: Clock>(s: &PeopleState<C>, sight: &Sight, id: &str) -> Option<Response> {
     match s.port.store.flow(id).await {
-        Ok(Some(_)) => None,
-        Ok(None) | Err(StoreError::Invalid(_)) => {
+        Ok(Some(flow)) if sight.flow(&flow.id, &flow.folder_id) => None,
+        Ok(Some(_) | None) | Err(StoreError::Invalid(_)) => {
             Some(error(StatusCode::NOT_FOUND, "no such flow"))
         }
         Err(e) => Some(failed(&e)),
@@ -66,10 +67,11 @@ async fn list<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
-    if let Some(response) = no_flow(&s, &id).await {
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Some(response) = no_flow(&s, &sight, &id).await {
         return response;
     }
     match s.port.store.schedules(&id).await {
@@ -101,14 +103,14 @@ async fn create<C: Clock>(
     Path(id): Path<String>,
     body: Result<Json<CreateBody>, JsonRejection>,
 ) -> Response {
-    let person = match s.people.allow(&headers, MANAGE_SCHEDULES).await {
-        Ok(person) => person,
-        Err(refused) => return refused.into_response(),
+    let (person, sight) = match allow_seeing(&s, &headers, MANAGE_SCHEDULES).await {
+        Ok(seen) => seen,
+        Err(refused) => return *refused,
     };
     let Ok(Json(body)) = body else {
         return error(StatusCode::BAD_REQUEST, "not a schedule");
     };
-    if let Some(response) = no_flow(&s, &id).await {
+    if let Some(response) = no_flow(&s, &sight, &id).await {
         return response;
     }
     let parameters = body.parameters.unwrap_or_else(|| json!({}));
@@ -143,9 +145,23 @@ async fn create<C: Clock>(
     }
 }
 
-/// A person's schedule by id: not found, or kept by the core (a 409).
-async fn own<C: Clock>(s: &PeopleState<C>, id: &str) -> Result<Schedule, Box<Response>> {
+/// A person's schedule by id: not found (its flow hidden by `sight` too),
+/// or kept by the core (a 409).
+async fn own<C: Clock>(
+    s: &PeopleState<C>,
+    sight: &Sight,
+    id: &str,
+) -> Result<Schedule, Box<Response>> {
     let found = s.port.store.schedule(id).await;
+    if let Ok(Some(schedule)) = &found {
+        if let Some(response) = no_flow(s, sight, &schedule.flow_id).await {
+            return Err(Box::new(if response.status() == StatusCode::NOT_FOUND {
+                error(StatusCode::NOT_FOUND, "no such schedule")
+            } else {
+                response
+            }));
+        }
+    }
     let mut kept = None;
     let response = one(found, "schedule", |schedule| {
         if schedule.core_id.is_some() {
@@ -169,13 +185,14 @@ async fn enable<C: Clock>(
     Path(id): Path<String>,
     body: Result<Json<EnableBody>, JsonRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, MANAGE_SCHEDULES).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, MANAGE_SCHEDULES).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let Ok(Json(body)) = body else {
         return error(StatusCode::BAD_REQUEST, "not a schedule's change");
     };
-    let schedule = match own(&s, &id).await {
+    let schedule = match own(&s, &sight, &id).await {
         Ok(schedule) => schedule,
         Err(response) => return *response,
     };
@@ -198,10 +215,11 @@ async fn delete<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, MANAGE_SCHEDULES).await {
-        return refused.into_response();
-    }
-    if let Err(response) = own(&s, &id).await {
+    let sight = match allow_seeing(&s, &headers, MANAGE_SCHEDULES).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Err(response) = own(&s, &sight, &id).await {
         return *response;
     }
     match s.port.store.delete_schedule(&id).await {

@@ -96,7 +96,7 @@ export const RunDetail = () => {
       subtitle={t("run.subtitle")}
       back={run.latest && { href: `/flows/${run.latest.flow_id}`, label: t("run.flow") }}
       actions={
-        <Show when={run.latest && isOpen(run.latest.state) && !run.latest.cancel_requested}>
+        <Show when={run.latest && isOpen(run.latest.state) && !run.latest.cancel_requested && !run.latest.owner}>
           <button type="button" class="btn btn--danger btn--sm" disabled={cancelling()} onClick={() => void cancel()}>
             {t("run.cancel")}
           </button>
