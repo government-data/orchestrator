@@ -29,11 +29,12 @@ use orchestrator_postgres::PgStore;
 use tokio::task::JoinSet;
 
 use crate::{
-    chains_router, core_router, counted, people_router, router, send_outbox, watch_iam_changes,
-    web_router, CachedActions, Clock, CoreCaller, CoreEvents, CoreToken, EnginePort, Expected,
-    HttpCoreSchedules, HttpEffectiveActions, HttpEvents, HttpMachineList, HttpModuleList,
-    InternalCaller, JwksKeys, Metrics, OidcPeople, People, PeopleClient, PeopleState, PortState,
-    Scheduler, Settings, SystemClock, TraefikMachine, Web, WebFiles, ORCHESTRATOR_MODULE,
+    chains_router, core_router, counted, notices, people_router, router, send_outbox,
+    watch_iam_changes, web_router, CachedActions, Clock, CoreCaller, CoreEvents, CoreToken,
+    EnginePort, Expected, HttpCoreSchedules, HttpEffectiveActions, HttpEvents, HttpMachineList,
+    HttpModuleList, InternalCaller, JwksKeys, Metrics, OidcPeople, People, PeopleClient,
+    PeopleState, PortState, Scheduler, Settings, SystemClock, TraefikMachine, Web, WebFiles,
+    ORCHESTRATOR_MODULE,
 };
 
 /// The web route people reach the orchestrator by (its manifest's
@@ -50,6 +51,8 @@ pub struct Every {
     pub outbox: Duration,
     /// After the core did not answer a read of `core.iam.changed`.
     pub iam_retry: Duration,
+    /// Between two rounds of the notifications (core decision 0113).
+    pub notices: Duration,
 }
 
 impl Default for Every {
@@ -58,6 +61,7 @@ impl Default for Every {
             tick: Duration::from_secs(10),
             outbox: Duration::from_secs(5),
             iam_retry: Duration::from_secs(10),
+            notices: Duration::from_secs(5),
         }
     }
 }
@@ -99,6 +103,11 @@ pub async fn serve(
         )))
         .with_sealer(Arc::new(settings.sealer))
         .with_metrics(Arc::clone(&metrics));
+    let bell: Arc<dyn notices::Bell> = Arc::new(notices::HttpBell::new(
+        http.clone(),
+        base,
+        Arc::clone(&token),
+    ));
     let modules = HttpModuleList::new(http.clone(), base, Arc::clone(&token));
     // The schedules are the quality module's (core decision 0107).
     let schedules = HttpCoreSchedules::new(http.clone(), &settings.quality_base, token);
@@ -137,6 +146,7 @@ pub async fn serve(
 
     let mut loops = JoinSet::new();
     loops.spawn(ticks(scheduler, every.tick));
+    loops.spawn(notices::spawn_notices(store.clone(), bell, every.notices));
     loops.spawn(outbox(store, Arc::clone(&events), every.outbox));
     loops.spawn(watch_iam_changes(events, actions, every.iam_retry));
     let listener = tokio::net::TcpListener::bind(settings.listen)

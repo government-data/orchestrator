@@ -120,6 +120,42 @@ async fn a_window_that_skips_runs_nothing_on_its_cluster() {
     let tick = scheduler.tick().await.unwrap();
     assert_eq!((tick.queued, tick.skipped), (0, 1));
     assert_eq!(queued(&h).await, 0);
+    // Noted for the bell (core decision 0113), with the window's name.
+    let skipped = h
+        .store
+        .notice_skipped_fires(at("2000-01-01T00:00:00Z"))
+        .await
+        .unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!((skipped[0].window_fires, skipped[0].missed_fires), (1, 0));
+    assert_eq!(skipped[0].window_name.as_deref(), Some("upgrade"));
+}
+
+#[tokio::test]
+async fn fires_not_run_and_a_stop_are_noted() {
+    let h = harness().await;
+    h.register().await;
+    let flow = h.flow("daily").await;
+    let s = h.store.create_schedule(&hourly(&flow.id)).await.unwrap();
+    let scheduler = Scheduler::new(h.store.clone(), h.clock.clone());
+    // Missed 10:00 to 13:00: the latest runs, the others are noted.
+    h.clock.advance(Duration::hours(3));
+    assert_eq!(scheduler.tick().await.unwrap().queued, 1);
+    let since = at("2000-01-01T00:00:00Z");
+    let skipped = h.store.notice_skipped_fires(since).await.unwrap();
+    assert_eq!((skipped[0].window_fires, skipped[0].missed_fires), (0, 3));
+    assert_eq!(skipped[0].first_fire, Some(at("2026-11-25T10:00:00Z")));
+    // A cron that no longer parses stops the schedule, noted with why.
+    sqlx::query("UPDATE schedules SET cron = 'not a cron' WHERE id = $1::uuid")
+        .bind(&s.id)
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    h.clock.advance(Duration::hours(1));
+    scheduler.tick().await.unwrap();
+    let stopped = h.store.notice_stopped_schedules(since).await.unwrap();
+    assert_eq!(stopped.len(), 1);
+    assert!(stopped[0].detail.starts_with("invalid cron expression"));
 }
 
 /// A fake core: the modules it lists, or no answer.

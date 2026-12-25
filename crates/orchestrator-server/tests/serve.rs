@@ -172,6 +172,7 @@ async fn the_server_starts_serves_and_stops() {
         tick: Duration::from_millis(100),
         outbox: Duration::from_millis(100),
         iam_retry: Duration::from_millis(100),
+        notices: Duration::from_millis(100),
     };
     let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
     let server = tokio::spawn(serve(

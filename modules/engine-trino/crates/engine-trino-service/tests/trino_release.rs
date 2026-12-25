@@ -57,7 +57,8 @@ fn the_image_is_built_from_the_declared_trino_release() {
         .expect("trinodb/trino pinned by tag and digest");
     assert!(digest.starts_with("sha256:"), "pinned by its sha256");
     assert_eq!(
-        tag.parse::<u32>().expect("trinodb/trino's tag is a release"),
+        tag.parse::<u32>()
+            .expect("trinodb/trino's tag is a release"),
         declared(),
         "images/trino is not trino-cluster's release"
     );

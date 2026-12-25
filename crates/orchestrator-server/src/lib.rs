@@ -20,6 +20,7 @@ mod inventory;
 mod machines;
 mod metrics;
 mod modules;
+pub mod notices;
 mod outbox;
 mod people;
 mod people_flows;
