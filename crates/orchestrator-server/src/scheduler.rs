@@ -11,10 +11,11 @@ use tokio::sync::Mutex;
 
 use chrono::{DateTime, Duration, Utc};
 use orchestration_model::{
-    blocked, fires_to_run, merge_parameters, open_windows, retry, EngineLine, Trigger,
+    blocked, fires_between, fires_to_run, merge_parameters, open_windows, retry, EngineLine,
+    OpenWindow, Trigger,
 };
-use orchestrator_postgres::{NewChain, NewRun, PgStore, Schedule, StoreError};
-use schedule::Calendar;
+use orchestrator_postgres::{NewChain, NewRun, PgStore, Schedule, ScheduleNote, StoreError};
+use schedule::{Calendar, ScheduleError};
 
 use crate::{installed_lines, is_core_id, Clock, CoreSchedules, Metrics, ModuleList};
 
@@ -161,10 +162,11 @@ impl<C: Clock> Scheduler<C> {
             tick.lag_secs = tick.lag_secs.max((now - due).num_seconds());
             let next_after = |t| s.spec.next_after(&s.id, t).ok().flatten();
             let fires = fires_to_run(next_after, due, now, &settings);
-            let skips = flow
+            let skipping = flow
                 .cluster
                 .as_ref()
-                .is_some_and(|c| open.iter().any(|w| &w.cluster == c && w.skips));
+                .and_then(|c| open.iter().find(|w| &w.cluster == c && w.skips));
+            let skips = skipping.is_some();
             let mut last = None;
             let mut unanswered = false;
             for fire in &fires {
@@ -199,11 +201,66 @@ impl<C: Clock> Scheduler<C> {
             if fires.is_empty() {
                 tick.skipped += 1;
             }
-            let next = s.spec.next_after(&s.id, now).ok().flatten();
-            self.store.advance_schedule(&s.id, due, last, next).await?;
+            let next = s.spec.next_after(&s.id, now);
+            let notes = notes_of(&s, skipping, &fires, next.as_ref().err(), || {
+                fires_between(next_after, due, now)
+            });
+            let next = next.ok().flatten();
+            if self.store.advance_schedule(&s.id, due, last, next).await? {
+                for n in &notes {
+                    self.store.note_schedule(n).await?;
+                }
+            }
         }
         Ok(())
     }
+}
+
+/// What a schedule's fire did not do, for its notifications: the fires a
+/// window skipped, the fires a late schedule did not run (the missed-fire
+/// policy), and its stop when its next fire cannot be computed.
+fn notes_of(
+    s: &Schedule,
+    skipping: Option<&OpenWindow>,
+    fires: &[DateTime<Utc>],
+    stopped: Option<&ScheduleError>,
+    between: impl FnOnce() -> (u32, Option<DateTime<Utc>>, Option<DateTime<Utc>>),
+) -> Vec<ScheduleNote> {
+    let note = |kind, fires, first, last| ScheduleNote {
+        schedule_id: s.id.clone(),
+        kind,
+        fires,
+        window_id: None,
+        first_fire: first,
+        last_fire: last,
+        detail: None,
+    };
+    let mut notes = Vec::new();
+    let due = s.next_fire_at;
+    if let Some(w) = skipping.filter(|_| !fires.is_empty()) {
+        notes.push(ScheduleNote {
+            window_id: Some(w.window_id.clone()),
+            ..note(
+                "window",
+                count(fires.len()),
+                fires.first().copied(),
+                fires.last().copied(),
+            )
+        });
+    } else if due.is_some_and(|d| fires.first() != Some(&d) || fires.is_empty()) {
+        let (all, first, last) = between();
+        let ran = count(fires.len());
+        if all > ran {
+            notes.push(note("missed", all - ran, first, last));
+        }
+    }
+    if let Some(e) = stopped {
+        notes.push(ScheduleNote {
+            detail: Some(e.to_string()),
+            ..note("stopped", 0, None, None)
+        });
+    }
+    notes
 }
 
 impl<C: Clock> Scheduler<C> {

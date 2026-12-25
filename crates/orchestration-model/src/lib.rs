@@ -23,7 +23,7 @@ pub use flow::{
     blocked, merge_parameters, Blocked, EngineLine, EngineName, EnginePause, Flow, Folder,
     InvalidName, Line,
 };
-pub use missed::{fires_to_run, MissedRuns, Settings, MISSED_AFTER_SECS};
+pub use missed::{fires_between, fires_to_run, MissedRuns, Settings, MISSED_AFTER_SECS};
 pub use run::{FinalState, RunState, Transition, Trigger, UnknownState};
 pub use window::{
     open_windows, CronCalendar, MaintenanceWindow, OnSchedule, OpenWindow, WindowTime,
