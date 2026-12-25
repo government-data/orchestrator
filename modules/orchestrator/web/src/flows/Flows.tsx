@@ -312,7 +312,9 @@ const FlowRow = (props: {
   const open = () => lastOpen(f());
   const page = () => `/flows/${f().id}`;
   const runLabel = () =>
-    !f().enabled
+    f().owner
+      ? t("flows.byModule", { owner: f().owner })
+      : !f().enabled
       ? t("flows.disabledFlow")
       : open()
         ? last()?.state === "queued"
@@ -455,7 +457,7 @@ const FlowRow = (props: {
             tone="primary"
             label={runLabel()}
             busy={open() || props.busy(`run:${f().id}`)}
-            disabled={!f().enabled}
+            disabled={!f().enabled || !!f().owner}
             onClick={props.onRun}
           />
           <RowButton

@@ -89,7 +89,8 @@
     "pauseSelected": "Pause",
     "resumeSelected": "Resume",
     "clearSelection": "Clear the selection",
-    "details": "See the task"
+    "details": "See the task",
+    "byModule": "The {{owner}} module starts its runs"
   },
   "pager": {
     "label": "Pages",
@@ -126,7 +127,9 @@
     "triggers": {
       "manual": "A person",
       "schedule": "A schedule"
-    }
+    },
+    "labels": "Labels",
+    "labelFilter": "Label {{label}} · clear"
   },
   "run": {
     "title": "Run",
@@ -153,7 +156,14 @@
       "low_disk": "The runner's disk was too full"
     },
     "flow": "The task",
-    "runner": "Run by"
+    "runner": "Run by",
+    "labels": {
+      "dataset": "Table",
+      "cut": "Cut",
+      "source": "Source",
+      "kind": "Kind"
+    },
+    "labelHelp": "Show the runs with this label"
   },
   "flow": {
     "run": "Run",
@@ -208,6 +218,9 @@
     "keptByCore": "Core's",
     "keptByCoreHelp": "The core keeps it: only the core changes it",
     "runOf": "Run of {{date}}",
-    "openRun": "Open on its page"
+    "openRun": "Open on its page",
+    "ownedBy": "Kept by the {{owner}} module: the module starts its runs; it is not run by hand.",
+    "waitsFor": "Waits for",
+    "waitsForHelp": "Its cut of the day waits for these tasks' cuts"
   }
 }

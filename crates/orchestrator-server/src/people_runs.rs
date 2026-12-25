@@ -5,7 +5,7 @@
 //!
 //! | Call                          | Does                                       |
 //! | ----------------------------- | ------------------------------------------ |
-//! | `GET /api/v1/runs`            | a page of runs, newest first, with filters |
+//! | `GET /api/v1/runs`            | a page of runs, newest first, with filters (`label=name:value` among them) |
 //! | `GET /api/v1/runs/{id}`       | one run                                    |
 //! | `GET /api/v1/runs/{id}/logs`  | a run's log lines after `after`, in order  |
 
@@ -51,7 +51,7 @@ pub(crate) fn run_json(r: &RunView) -> Value {
         "queued_at": r.queued_at, "started_at": r.started_at, "finished_at": r.finished_at,
         "runner": r.runner, "progress_fraction": r.progress_fraction,
         "cancel_requested": r.cancel_requested, "interruption": r.interruption,
-        "error_class": r.error_class, "counts": r.counts,
+        "error_class": r.error_class, "counts": r.counts, "labels": r.labels,
     })
 }
 
@@ -63,6 +63,8 @@ struct RunsQuery {
     engine: Option<String>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
+    /// `name:value`, a label of the run's chain.
+    label: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
 }
@@ -71,6 +73,10 @@ impl RunsQuery {
     fn filter(self) -> Result<RunFilter, String> {
         let state = match self.state.as_deref() {
             Some(raw) => Some(RunState::parse(raw).map_err(|_| "state: not a run's state")?),
+            None => None,
+        };
+        let label = match self.label.as_deref() {
+            Some(raw) => Some(label_filter(raw)?),
             None => None,
         };
         let limit = self.limit.unwrap_or(PAGE);
@@ -84,10 +90,21 @@ impl RunsQuery {
             engine: self.engine,
             from: self.from,
             to: self.to,
+            label,
             limit,
             offset: self.offset.unwrap_or(0),
         })
     }
+}
+
+/// A label filter, `name:value`: the name a label's (see
+/// [`crate::core_chains`]), the value 1 to 200 bytes.
+fn label_filter(raw: &str) -> Result<(String, String), String> {
+    let (name, value) = raw.split_once(':').ok_or("label: name:value")?;
+    if !crate::core_chains::is_label_name(name) || value.is_empty() || value.len() > 200 {
+        return Err("label: name:value".into());
+    }
+    Ok((name.to_owned(), value.to_owned()))
 }
 
 async fn runs<C: Clock>(

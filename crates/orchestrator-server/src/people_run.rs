@@ -108,6 +108,11 @@ async fn run_now<C: Clock>(
     if core_flow.as_deref() == Some(flow.id.as_str()) {
         return error(StatusCode::CONFLICT, "the core starts this flow's runs");
     }
+    match s.port.store.is_module_flow(&flow.id).await {
+        Ok(true) => return error(StatusCode::CONFLICT, "its module starts this flow's runs"),
+        Ok(false) => {}
+        Err(e) => return failed(&e),
+    }
     match s
         .port
         .store

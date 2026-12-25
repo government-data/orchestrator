@@ -89,24 +89,26 @@ export const FlowDetail = () => {
           back={{ href: "/flows", label: t("flows.title") }}
           actions={
             <>
-              <button
-                type="button"
-                class="btn btn--primary"
-                disabled={!!busy() || !f().enabled}
-                title={f().enabled ? t("flow.runHelp") : t("flows.disabledFlow")}
-                onClick={() => void run()}
-              >
-                <Icon name="play" /> {t("flow.run")}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                disabled={!!busy() || !f().enabled}
-                title={t("flow.runWithHelp")}
-                onClick={() => setAsking((a) => !a)}
-              >
-                <Icon name="play" /> {t("flow.runWith")}
-              </button>
+              <Show when={!f().owner}>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  disabled={!!busy() || !f().enabled}
+                  title={f().enabled ? t("flow.runHelp") : t("flows.disabledFlow")}
+                  onClick={() => void run()}
+                >
+                  <Icon name="play" /> {t("flow.run")}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={!!busy() || !f().enabled}
+                  title={t("flow.runWithHelp")}
+                  onClick={() => setAsking((a) => !a)}
+                >
+                  <Icon name="play" /> {t("flow.runWith")}
+                </button>
+              </Show>
               <button
                 type="button"
                 class="btn btn--danger"
@@ -141,6 +143,9 @@ export const FlowDetail = () => {
           }
         >
           <Problem error={error() ?? runs.error ?? schedules.error} />
+          <Show when={f().owner}>
+            {(owner) => <div class="notice notice--info">{t("flow.ownedBy", { owner: owner() })}</div>}
+          </Show>
           <Show when={asking()}>
             <RunWith flow={f()} busy={busy() === "run"} onRun={(p) => void run(p)} onCancel={() => setAsking(false)} />
           </Show>
@@ -182,6 +187,21 @@ export const FlowDetail = () => {
             </dd>
             <dt>{t("flow.description")}</dt>
             <dd>{f().description || "—"}</dd>
+            <Show when={(f().waits_for ?? []).length > 0}>
+              <dt title={t("flow.waitsForHelp")}>{t("flow.waitsFor")}</dt>
+              <dd>
+                <For each={f().waits_for ?? []}>
+                  {(w, i) => (
+                    <>
+                      {i() > 0 ? ", " : ""}
+                      <A class="link" href={`/flows/${w.id}`}>
+                        {w.name}
+                      </A>
+                    </>
+                  )}
+                </For>
+              </dd>
+            </Show>
             <dt>{t("flow.timeout")}</dt>
             <dd>{formatSeconds(f().timeout_secs)}</dd>
             <dt>{t("flow.overlap")}</dt>

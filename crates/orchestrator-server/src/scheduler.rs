@@ -271,15 +271,23 @@ impl<C: Clock> Scheduler<C> {
         let Some(core) = &self.core else {
             return Ok(());
         };
-        let Some(flow) = self.store.core_flow().await? else {
-            return Ok(());
-        };
+        let core_flow = self.store.core_flow().await?;
         let Some(listed) = core.schedules().await else {
             tracing::warn!("the core's schedules were not read: they are kept as they were");
             return Ok(());
         };
         let mut kept = Vec::new();
         for c in listed.iter().filter(|c| is_core_id(&c.id)) {
+            // Kept, not moved, while its module's flow is not declared
+            // yet (quality decision 0118), or while the core has no flow.
+            kept.push(c.id.as_str());
+            let flow = match &c.flow {
+                Some(f) => self.store.module_flow(&f.owner, &f.key).await?,
+                None => core_flow.clone(),
+            };
+            let Some(flow) = flow else {
+                continue;
+            };
             let next = if c.enabled {
                 c.spec.next_after(&c.id, now).ok().flatten()
             } else {
@@ -288,7 +296,6 @@ impl<C: Clock> Scheduler<C> {
             self.store
                 .keep_core_schedule(&flow, &c.id, &c.spec, next)
                 .await?;
-            kept.push(c.id.as_str());
         }
         self.store.drop_core_schedules(&kept).await?;
         Ok(())
@@ -323,6 +330,11 @@ impl<C: Clock> Scheduler<C> {
             origin: format!("core:{core_id}:{}", fire.timestamp()),
             trigger: Trigger::Schedule(s.id.clone()),
             steps: answer.steps,
+            labels: if crate::core_chains::labels_ok(&answer.labels) {
+                serde_json::Value::Object(answer.labels)
+            } else {
+                serde_json::json!({})
+            },
             now,
         };
         Ok(Some(self.store.start_chain(&chain).await?.is_some()))
