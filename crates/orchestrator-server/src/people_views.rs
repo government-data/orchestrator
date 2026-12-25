@@ -92,12 +92,18 @@ async fn flows<C: Clock>(
         .into_iter()
         .map(|sum| (sum.flow_id.clone(), sum))
         .collect();
+    let facts = match s.port.store.module_facts(q.folder.as_deref()).await {
+        Ok(found) => found,
+        Err(e) => return failed(&e),
+    };
     let flows: Vec<Value> = flows
         .into_iter()
         .map(|flow| {
             let summary = by_flow.remove(&flow.id).map(|sum| summary_json(&sum));
+            let module = facts.get(&flow.id);
             let mut flow = json!(flow);
             flow["summary"] = summary.unwrap_or(Value::Null);
+            module_json(&mut flow, module);
             flow
         })
         .collect();
@@ -152,7 +158,27 @@ async fn flow<C: Clock>(
             .map_or(Value::Null, summary_json),
         Err(e) => return failed(&e),
     };
+    let facts = match s.port.store.module_facts(Some(&flow.folder_id)).await {
+        Ok(found) => found,
+        Err(e) => return failed(&e),
+    };
+    let module = facts.get(&flow.id);
     let mut flow = json!(flow);
     flow["summary"] = summary;
+    module_json(&mut flow, module);
     Json(flow).into_response()
+}
+
+/// A module's flow (quality decision 0118): `owner` (the module that
+/// starts its runs, `null` for a person's) and `waits_for` (the flows
+/// whose runs of the day it waits for, `[{"id", "name"}]`).
+fn module_json(flow: &mut Value, facts: Option<&orchestrator_postgres::ModuleFacts>) {
+    flow["owner"] = facts.map_or(Value::Null, |f| json!(f.owner));
+    flow["waits_for"] = json!(facts
+        .map(|f| f
+            .waits_for
+            .iter()
+            .map(|(id, name)| json!({ "id": id, "name": name }))
+            .collect::<Vec<_>>())
+        .unwrap_or_default());
 }

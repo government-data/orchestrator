@@ -147,7 +147,8 @@ fn count(n: i64) -> u32 {
 }
 
 impl PgStore {
-    /// The runs people started (not a chain's, not on the core's flow)
+    /// The runs people started (not a chain's, not on the core's flow nor a
+    /// module's)
     /// queued since `since` or still open, each at its newest attempt.
     pub async fn notice_manual_runs(
         &self,
@@ -158,6 +159,8 @@ impl PgStore {
                 SELECT r.id AS root FROM runs r CROSS JOIN settings s
                  WHERE r.retry_of IS NULL AND r.chain_id IS NULL AND r.trigger = 'manual'
                    AND r.flow_id IS DISTINCT FROM s.core_flow_id
+                   AND NOT EXISTS (SELECT 1 FROM flows mf
+                                    WHERE mf.id = r.flow_id AND mf.owner IS NOT NULL)
                    AND (r.queued_at >= $1 OR r.state IN ('queued', 'running'))
             ), {LAST_ATTEMPT}
             SELECT l.root::text AS root, {NOTICE_COLUMNS}

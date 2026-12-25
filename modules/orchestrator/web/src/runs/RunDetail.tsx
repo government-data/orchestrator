@@ -41,6 +41,15 @@ export const RunFacts = (props: { run: Run }) => {
           r().interruption ? t(`run.interruptions.${r().interruption}`, { defaultValue: r().interruption }) : "",
         )}
         {fact(t("run.errorClass"), () => r().error_class)}
+        <For each={Object.entries(r().labels ?? {})}>
+          {([k, v]) =>
+            fact(t(`run.labels.${k}`, { defaultValue: k }), () => (
+              <A class="link" href={`/runs?label=${encodeURIComponent(`${k}:${v}`)}`} title={t("run.labelHelp")}>
+                {v}
+              </A>
+            ))
+          }
+        </For>
         <For each={Object.entries(r().counts ?? {})}>{([k, v]) => fact(k, () => String(v))}</For>
       </dl>
       <Show when={r().retry_of}>

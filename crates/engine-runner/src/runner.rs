@@ -363,11 +363,18 @@ impl<E: Engine, O: Orchestrator, G: Guard> Drive<E, O, G> {
 }
 
 /// The engine's run, every line it logs under the run's span: `run`,
-/// `kind` and `attempt` on each (sdk decision 0027, point 2), so a line of
+/// `flow` (its task: quality decision 0118), `kind` and `attempt` on each
+/// (sdk decision 0027, point 2), so a line of
 /// the engine's client (its query id, say) is found by the run's id.
 async fn engine_run<E: Engine>(engine: Arc<E>, run: Claimed, ctx: RunContext) -> Outcome {
     use tracing::Instrument as _;
-    let span = tracing::info_span!("run", run = %run.run, kind = %run.kind, attempt = run.attempt);
+    let span = tracing::info_span!(
+        "run",
+        run = %run.run,
+        flow = %run.flow,
+        kind = %run.kind,
+        attempt = run.attempt
+    );
     engine.run(run, ctx).instrument(span).await
 }
 

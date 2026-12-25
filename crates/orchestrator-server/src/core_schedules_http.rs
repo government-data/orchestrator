@@ -4,8 +4,8 @@
 //!
 //! | Call | Answers |
 //! | --- | --- |
-//! | `GET /internal/quality/v1/schedules` | `{"schedules": [{"id", "cron", "timezone", "trigger"?, "enabled"}]}` |
-//! | `POST /internal/quality/v1/schedules/{id}/fires` `{"fire_at"}` | `{"steps": [{"kind", "parameters", "setup"?: {"key", "fingerprint"}}]}` |
+//! | `GET /internal/quality/v1/schedules` | `{"schedules": [{"id", "cron", "timezone", "trigger"?, "enabled", "flow"?: {"owner", "key"}}]}` |
+//! | `POST /internal/quality/v1/schedules/{id}/fires` `{"fire_at"}` | `{"steps": [{"kind", "parameters", "setup"?: {"key", "fingerprint"}}], "labels"?: {name: text}}` |
 //!
 //! Other fields of a schedule are not read. `fire_at` is RFC 3339 in UTC,
 //! to the second; the same fire asked twice gets the same steps. A fire of
@@ -59,11 +59,15 @@ struct ListedSchedule {
     #[serde(flatten)]
     spec: ScheduleSpec,
     enabled: bool,
+    #[serde(default)]
+    flow: Option<crate::FlowRef>,
 }
 
 #[derive(Deserialize)]
 struct Fired {
     steps: Vec<ChainStep>,
+    #[serde(default)]
+    labels: serde_json::Map<String, serde_json::Value>,
 }
 
 #[async_trait]
@@ -78,6 +82,7 @@ impl CoreSchedules for HttpCoreSchedules {
             id: s.id,
             spec: s.spec,
             enabled: s.enabled,
+            flow: s.flow,
         });
         Some(schedules.collect())
     }
@@ -104,7 +109,12 @@ impl CoreSchedules for HttpCoreSchedules {
         };
         match res.status() {
             reqwest::StatusCode::OK => {}
-            reqwest::StatusCode::NOT_FOUND => return Some(CoreFire { steps: Vec::new() }),
+            reqwest::StatusCode::NOT_FOUND => {
+                return Some(CoreFire {
+                    steps: Vec::new(),
+                    labels: serde_json::Map::new(),
+                })
+            }
             // Not yet (a cut that runs after another's of the same day):
             // the fire stays due and is asked again, nothing failed.
             reqwest::StatusCode::TOO_EARLY => {
@@ -120,7 +130,10 @@ impl CoreSchedules for HttpCoreSchedules {
             }
         }
         match res.json::<Fired>().await {
-            Ok(fired) => Some(CoreFire { steps: fired.steps }),
+            Ok(fired) => Some(CoreFire {
+                steps: fired.steps,
+                labels: fired.labels,
+            }),
             Err(_) => {
                 tracing::warn!("core: {url} answered an unexpected shape");
                 None

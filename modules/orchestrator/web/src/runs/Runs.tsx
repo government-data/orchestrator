@@ -9,7 +9,22 @@ import { StateBadge } from "./StateBadge";
 
 const SIZE = 50;
 
-type Params = { flow?: string; folder?: string; state?: string; from?: string; to?: string; page?: string };
+type Params = {
+  flow?: string;
+  folder?: string;
+  state?: string;
+  label?: string;
+  from?: string;
+  to?: string;
+  page?: string;
+};
+
+/** A run's labels in one line: its table and cut first. */
+const labelText = (labels: Record<string, string> | undefined) =>
+  ["dataset", "cut", "source"]
+    .map((k) => labels?.[k])
+    .filter(Boolean)
+    .join(" · ");
 
 /** Every run, newest first, by flow, folder, state and days, a page at a
  * time. The filters live in the URL, so going back keeps them. */
@@ -21,6 +36,7 @@ export const Runs = () => {
     flow: params.flow,
     folder: params.folder,
     state: params.state,
+    label: params.label,
     from: dayStart(params.from),
     to: dayStart(params.to, true),
     limit: SIZE,
@@ -60,6 +76,13 @@ export const Runs = () => {
             {t("runs.allFlows")}
           </button>
         </Show>
+        <Show when={params.label}>
+          {(l) => (
+            <button type="button" class="btn btn--sm" onClick={() => set({ label: undefined })}>
+              {t("runs.labelFilter", { label: l() })}
+            </button>
+          )}
+        </Show>
         <Show when={runs.latest}>
           {(r) => (
             <span class="muted" aria-live="polite">
@@ -82,6 +105,7 @@ export const Runs = () => {
           <thead>
             <tr>
               <th>{t("runs.flow")}</th>
+              <th>{t("runs.labels")}</th>
               <th>{t("runs.state")}</th>
               <th>{t("runs.trigger")}</th>
               <th>{t("runs.queuedAt")}</th>
@@ -95,7 +119,7 @@ export const Runs = () => {
               each={runs.latest?.runs ?? []}
               fallback={
                 <tr>
-                  <td colSpan={7} class="empty">
+                  <td colSpan={8} class="empty">
                     {runs.loading ? t("app.loading") : t("runs.none")}
                   </td>
                 </tr>
@@ -108,6 +132,7 @@ export const Runs = () => {
                       {run.flow_name}
                     </A>
                   </td>
+                  <td class="muted">{labelText(run.labels) || "—"}</td>
                   <td>
                     <StateBadge state={run.state} />
                   </td>

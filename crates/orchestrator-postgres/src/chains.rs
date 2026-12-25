@@ -23,6 +23,9 @@ pub struct NewChain {
     pub origin: String,
     pub trigger: Trigger,
     pub steps: Vec<ChainStep>,
+    /// What its module says it is about (`{"dataset": …}`), shown with its
+    /// runs; `{}` for none.
+    pub labels: serde_json::Value,
     pub now: DateTime<Utc>,
 }
 
@@ -45,8 +48,8 @@ impl PgStore {
         };
         let id = sqlx::query_scalar(
             "INSERT INTO chains (flow_id, origin, trigger, triggered_by, schedule_id, steps,
-                                 created_at)
-             VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6, $7)
+                                 created_at, labels)
+             VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6, $7, $8)
              ON CONFLICT (origin) DO NOTHING RETURNING id::text",
         )
         .bind(&c.flow_id)
@@ -56,6 +59,11 @@ impl PgStore {
         .bind(schedule)
         .bind(Json(&c.steps))
         .bind(c.now)
+        .bind(if c.labels.is_object() {
+            c.labels.clone()
+        } else {
+            serde_json::json!({})
+        })
         .fetch_optional(&self.pool)
         .await?;
         Ok(id)

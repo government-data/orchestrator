@@ -50,6 +50,7 @@ fn chain(flow: &str, origin: &str, fingerprint: &str, now: DateTime<Utc>) -> New
             step("extract", None),
             step("evaluate", None),
         ],
+        labels: json!({}),
         now,
     }
 }

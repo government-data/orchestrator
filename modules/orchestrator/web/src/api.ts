@@ -74,6 +74,10 @@ export interface Flow {
   enabled: boolean;
   /** What the list shows of it besides the flow (only in the list). */
   summary?: FlowSummary | null;
+  /** The module that keeps it and starts its runs; `null`: a person's. */
+  owner?: string | null;
+  /** The tasks whose runs of the day it waits for. */
+  waits_for?: { id: string; name: string }[];
 }
 
 /** A flow's runs, schedules and last deploy, for the list. */
@@ -131,6 +135,8 @@ export interface Run {
   interruption: string | null;
   error_class: string | null;
   counts: Record<string, unknown> | null;
+  /** What its module says it is about (`dataset`, `cut`…). */
+  labels?: Record<string, string>;
 }
 
 export interface RunFilter {
@@ -139,6 +145,8 @@ export interface RunFilter {
   state?: string;
   from?: string;
   to?: string;
+  /** `name:value`, a label of its chain. */
+  label?: string;
   limit: number;
   offset: number;
 }

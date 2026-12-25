@@ -1,0 +1,295 @@
+//! A module's folders and flows (quality decision 0118): declared by key,
+//! made, kept, retired (disabled with history, deleted without, kept while
+//! open) and made again; a chain names its flow and labels, shown and
+//! filtered on with its runs; people see who owns a flow and what it waits
+//! for, and cannot run it by hand.
+
+mod common;
+
+use std::sync::Arc;
+
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use common::core_token::CoreKey;
+use common::harness;
+use common::people::{call, people_app};
+use orchestrator_postgres::RunFilter;
+use orchestrator_server::{
+    chains_router, EnginePort, PortState, Scheduler, CLIENT_CERT_INFO, RUN_WORKFLOW, VIEW_FLOWS,
+};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+
+const CORE: &str = "Subject%3D%22O%3Dqd%2COU%3Dapp%2CCN%3Dmaster%22%3BSerialNumber%3D%221%22";
+
+struct Core {
+    app: axum::Router,
+    key: CoreKey,
+    clock: orchestrator_server::FixedClock,
+}
+
+fn core(h: &common::Harness) -> Core {
+    let key = CoreKey::new();
+    let app = chains_router(Arc::new(PortState {
+        port: EnginePort::new(h.store.clone(), h.clock.clone()),
+        auth: Arc::new(key.caller(h.clock.clone())),
+    }));
+    Core {
+        app,
+        key,
+        clock: h.clock.clone(),
+    }
+}
+
+async fn send(c: &Core, method: Method, path: &str, body: &Value) -> (StatusCode, Value) {
+    let token = c.key.core_token(&c.clock);
+    let req = Request::builder()
+        .method(method)
+        .uri(path)
+        .header("content-type", "application/json")
+        .header(CLIENT_CERT_INFO, CORE)
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let res = c.app.clone().oneshot(req).await.unwrap();
+    let status = res.status();
+    let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (
+        status,
+        serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+    )
+}
+
+fn declaration(datasets: &[&str]) -> Value {
+    let mut flows = vec![json!({"key": "listing:erp", "folder": "source:erp",
+                                "name": "listado de la fuente"})];
+    for d in datasets {
+        let waits: Vec<&str> = if *d == "clients" {
+            vec!["dataset:advisors"]
+        } else {
+            vec![]
+        };
+        flows.push(
+            json!({"key": format!("dataset:{d}"), "folder": "source:erp", "name": d,
+                          "waits_for": waits}),
+        );
+    }
+    json!({
+        "owner": "quality", "engine": "fake-engine", "line": "-", "timeout_secs": 3600,
+        "folders": [{"key": "source:erp", "name": "Calidad · erp"},
+                    {"key": "platform", "name": "Calidad · plataforma"}],
+        "flows": flows,
+    })
+}
+
+async fn declare(c: &Core, datasets: &[&str]) -> Value {
+    let (status, done) = send(
+        c,
+        Method::PUT,
+        "/internal/module-flows",
+        &declaration(datasets),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    done
+}
+
+fn chain(job: &str, flow: &str, labels: Value) -> Value {
+    json!({
+        "job_id": job,
+        "steps": [{"kind": "extract", "parameters": {"dataset": "clients", "cut": "2026-11-25"}}],
+        "flow": {"owner": "quality", "key": flow},
+        "labels": labels,
+    })
+}
+
+fn filter(label: Option<(&str, &str)>) -> RunFilter {
+    RunFilter {
+        label: label.map(|(n, v)| (n.into(), v.into())),
+        limit: 50,
+        ..RunFilter::default()
+    }
+}
+
+/// Declares advisors and clients, starts a chain on clients and queues its
+/// first run: the clients' flow's id.
+async fn declared_with_a_chain(h: &common::Harness, c: &Core) -> String {
+    let done = declare(c, &["advisors", "clients"]).await;
+    assert_eq!(
+        (done["made"].as_u64(), done["changed"].as_u64()),
+        (Some(3), Some(0))
+    );
+    let clients = done["flows"]["dataset:clients"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let again = declare(c, &["advisors", "clients"]).await;
+    assert_eq!(
+        (again["made"].as_u64(), again["changed"].as_u64()),
+        (Some(0), Some(0))
+    );
+    assert_eq!(
+        again["flows"]["dataset:clients"],
+        clients.as_str(),
+        "the same flow"
+    );
+
+    // A chain on the clients' flow, with its labels.
+    let labels = json!({"dataset": "clients", "cut": "2026-11-25", "kind": "cut"});
+    let (status, started) = send(
+        c,
+        Method::POST,
+        "/internal/chains",
+        &chain("job-1", "dataset:clients", labels.clone()),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    let (status, why) = send(
+        c,
+        Method::POST,
+        "/internal/chains",
+        &chain("job-2", "dataset:nope", json!({})),
+    )
+    .await;
+    assert_eq!(
+        (status, why["error"].as_str()),
+        (StatusCode::CONFLICT, Some("unknown_flow"))
+    );
+    let (status, _) = send(
+        c,
+        Method::POST,
+        "/internal/chains",
+        &chain("job-3", "dataset:clients", json!({"Bad": "x"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a label's name");
+    Scheduler::new(h.store.clone(), h.clock.clone())
+        .tick()
+        .await
+        .unwrap();
+    clients
+}
+
+#[tokio::test]
+async fn a_modules_chain_carries_its_labels_and_people_see_its_owner() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    let clients = declared_with_a_chain(&h, &c).await;
+    let labels = json!({"dataset": "clients", "cut": "2026-11-25", "kind": "cut"});
+    let page = h
+        .store
+        .runs_page(&filter(Some(("cut", "2026-11-25"))))
+        .await
+        .unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert_eq!(page.rows[0].flow_id, clients);
+    assert_eq!(page.rows[0].labels, labels);
+    let none = h
+        .store
+        .runs_page(&filter(Some(("dataset", "advisors"))))
+        .await
+        .unwrap();
+    assert_eq!(none.total, 0);
+
+    // People see the owner and what it waits for, and cannot run it.
+    let (app, person) = people_app(&h);
+    person.holds(&[VIEW_FLOWS, RUN_WORKFLOW]);
+    let (_, flow) = call(
+        &app,
+        Method::GET,
+        &format!("/api/v1/flows/{clients}"),
+        true,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(flow["owner"], "quality");
+    assert_eq!(flow["waits_for"][0]["name"], "advisors");
+    let (status, _) = call(
+        &app,
+        Method::POST,
+        &format!("/api/v1/flows/{clients}/runs"),
+        true,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "its module starts its runs");
+}
+
+#[tokio::test]
+async fn a_modules_flows_are_retired_kept_while_open_and_made_again() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    let clients = declared_with_a_chain(&h, &c).await;
+
+    // Not declared: clients is kept while its chain is open, advisors
+    // (never run) is deleted.
+    let done = declare(&c, &[]).await;
+    assert_eq!(
+        (done["deleted"].as_u64(), done["kept_open"].as_u64()),
+        (Some(1), Some(1))
+    );
+    sqlx::query("UPDATE runs SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chains SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    let done = declare(&c, &[]).await;
+    assert_eq!(done["retired"].as_u64(), Some(1), "{done}");
+    assert!(
+        !h.store.flow(&clients).await.unwrap().unwrap().enabled,
+        "kept, disabled"
+    );
+
+    // Declared again: the same flow, enabled, its runs still there.
+    let done = declare(&c, &["clients"]).await;
+    assert_eq!(done["flows"]["dataset:clients"], clients.as_str());
+    assert!(h.store.flow(&clients).await.unwrap().unwrap().enabled);
+    assert_eq!(h.store.runs_page(&filter(None)).await.unwrap().total, 1);
+
+    // A source gone: its folder goes once it has no flow left.
+    let gone = json!({"owner": "quality", "engine": "fake-engine", "line": "-",
+                      "timeout_secs": 3600, "folders": [], "flows": []});
+    send(&c, Method::PUT, "/internal/module-flows", &gone).await;
+    let names: Vec<String> = h
+        .store
+        .folders()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|f| f.name)
+        .collect();
+    assert_eq!(
+        names,
+        vec!["Calidad · erp".to_string()],
+        "kept: its retired flow has runs"
+    );
+}
+
+#[tokio::test]
+async fn a_declaration_taking_a_persons_folder_name_is_refused() {
+    let h = harness().await;
+    h.store.create_folder("Calidad · erp").await.unwrap();
+    let c = core(&h);
+    let (status, why) = send(
+        &c,
+        Method::PUT,
+        "/internal/module-flows",
+        &declaration(&["a"]),
+    )
+    .await;
+    assert_eq!(
+        (status, why["error"].as_str()),
+        (StatusCode::CONFLICT, Some("name_taken"))
+    );
+    let mut bad = declaration(&["a"]);
+    bad["flows"][0]["folder"] = json!("source:other");
+    let (status, _) = send(&c, Method::PUT, "/internal/module-flows", &bad).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}

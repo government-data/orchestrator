@@ -19,6 +19,7 @@ mod import;
 mod inventory;
 mod machines;
 mod metrics;
+mod module_flows;
 mod modules;
 pub mod notices;
 mod outbox;
@@ -46,7 +47,9 @@ pub use core_api::{
     CoreToken, HttpEffectiveActions, HttpMachineList, HttpModuleList, MachineClient, CORE_AUDIENCE,
 };
 pub use core_calls::{core_router, DrainAnswer};
-pub use core_chains::{chains_router, ChainAsked, ChainStarted, CORE_JOB_ORIGIN};
+pub use core_chains::{
+    chains_router, is_label_name, ChainAsked, ChainOutcome, ChainStarted, FlowRef, CORE_JOB_ORIGIN,
+};
 pub use core_flow::CoreFlowAsked;
 pub use core_schedules::{is_core_id, CoreFire, CoreSchedule, CoreSchedules};
 pub use core_schedules_http::HttpCoreSchedules;
@@ -64,6 +67,7 @@ pub use import::{
 };
 pub use machines::MachineList;
 pub use metrics::{Metrics, RunResult};
+pub use module_flows::ModuleFlowsAsked;
 pub use modules::{installed_lines, ModuleList};
 pub use outbox::{send_outbox, OutboxSent};
 pub use people::{

@@ -89,7 +89,8 @@
     "pauseSelected": "Pausar",
     "resumeSelected": "Reanudar",
     "clearSelection": "Quitar la selección",
-    "details": "Ver el task"
+    "details": "Ver el task",
+    "byModule": "El módulo {{owner}} inicia sus ejecuciones"
   },
   "pager": {
     "label": "Páginas",
@@ -126,7 +127,9 @@
     "triggers": {
       "manual": "Una persona",
       "schedule": "Una programación"
-    }
+    },
+    "labels": "Etiquetas",
+    "labelFilter": "Etiqueta {{label}} · quitar"
   },
   "run": {
     "title": "Ejecución",
@@ -153,7 +156,14 @@
       "low_disk": "El disco del ejecutor estaba demasiado lleno"
     },
     "flow": "El task",
-    "runner": "Ejecutado por"
+    "runner": "Ejecutado por",
+    "labels": {
+      "dataset": "Tabla",
+      "cut": "Corte",
+      "source": "Fuente",
+      "kind": "Clase"
+    },
+    "labelHelp": "Ver las ejecuciones con esta etiqueta"
   },
   "flow": {
     "run": "Ejecutar",
@@ -208,6 +218,9 @@
     "keptByCore": "Del core",
     "keptByCoreHelp": "La mantiene el core: solo él la cambia",
     "runOf": "Ejecución del {{date}}",
-    "openRun": "Abrir en su página"
+    "openRun": "Abrir en su página",
+    "ownedBy": "Gestionado por el módulo {{owner}}: el módulo inicia sus ejecuciones; no se ejecuta a mano.",
+    "waitsFor": "Espera a",
+    "waitsForHelp": "Su corte del día espera al de estos tasks"
   }
 }
