@@ -15,11 +15,11 @@
     "again": "Iniciar sesión de nuevo"
   },
   "errors": {
-    "forbidden": "No tiene permiso para esto: pídalo a un administrador.",
-    "unavailable": "El orquestador no puede responder ahora. Intente de nuevo en un momento.",
+    "forbidden": "Sin permiso para esto: pedirlo a un administrador.",
+    "unavailable": "El orquestador no puede responder ahora. Intentar de nuevo en un momento.",
     "notFound": "Ya no existe.",
     "refused": "Rechazado: {{why}}",
-    "unexpected": "Algo salió mal. Intente de nuevo.",
+    "unexpected": "Algo salió mal. Intentar de nuevo.",
     "noPage": "Esta página no existe"
   },
   "flows": {
