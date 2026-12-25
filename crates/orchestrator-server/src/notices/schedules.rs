@@ -131,7 +131,7 @@ pub fn stopped(s: &StoppedSchedule) -> Notice {
     );
     b["detail"] = both(
         &format!(
-            "No se pudo calcular su próximo disparo ({why}) y quedó desactivada. Corrígela y actívala de nuevo."
+            "No se pudo calcular su próximo disparo ({why}) y quedó desactivada. Corregirla y activarla de nuevo."
         ),
         &format!(
             "Its next fire could not be computed ({why}) and it was disabled. Correct it and enable it again."
