@@ -19,7 +19,8 @@ use serde_json::Value;
 use tokio::sync::Mutex;
 use tokio::time::Instant;
 
-use crate::{EffectiveActions, MachineList, ModuleList, Person};
+use crate::access::{Held, Statement};
+use crate::{Effective, EffectiveActions, MachineList, ModuleList, Person};
 
 /// The audience of the core's API for a module's machine client.
 pub const CORE_AUDIENCE: &str = "core";
@@ -240,15 +241,29 @@ impl HttpEffectiveActions {
 
 #[async_trait]
 impl EffectiveActions for HttpEffectiveActions {
-    /// `{"subject", "actions": [..]}`: the actions; a 404 (no such
-    /// account) holds none. The subject is never logged.
     async fn held(&self, person: &Person) -> Option<Vec<String>> {
+        self.effective(person, &[]).await.map(|e| e.actions)
+    }
+
+    /// `{"subject", "actions": [..], "everything", "statements": [..]}`
+    /// (`also`: other modules' actions too, quality decision 0118); a 404
+    /// (no such account) holds nothing. A core that answers no statements
+    /// (older) holds none. The subject is never logged.
+    async fn effective(&self, person: &Person, also: &[String]) -> Option<Effective> {
         #[derive(Deserialize)]
-        struct Effective {
+        struct Answer {
             actions: Vec<String>,
+            #[serde(default)]
+            everything: bool,
+            #[serde(default)]
+            statements: Vec<Statement>,
+        }
+        let mut query = vec![("subject", person.id.clone())];
+        if !also.is_empty() {
+            query.push(("also", also.join(",")));
         }
         let res = crate::request_id::forward(self.http.get(&self.url))
-            .query(&[("subject", person.id.as_str())])
+            .query(&query)
             .bearer_auth(self.token.get().await?)
             .send()
             .await;
@@ -261,7 +276,7 @@ impl EffectiveActions for HttpEffectiveActions {
         };
         match res.status() {
             reqwest::StatusCode::OK => {}
-            reqwest::StatusCode::NOT_FOUND => return Some(Vec::new()),
+            reqwest::StatusCode::NOT_FOUND => return Some(Effective::default()),
             status => {
                 if status == reqwest::StatusCode::UNAUTHORIZED {
                     self.token.forget().await;
@@ -270,8 +285,14 @@ impl EffectiveActions for HttpEffectiveActions {
                 return None;
             }
         }
-        match res.json::<Effective>().await {
-            Ok(e) => Some(e.actions),
+        match res.json::<Answer>().await {
+            Ok(a) => Some(Effective {
+                actions: a.actions,
+                held: Held {
+                    everything: a.everything,
+                    statements: a.statements,
+                },
+            }),
             Err(_) => {
                 tracing::warn!("core: {} answered an unexpected shape", self.url);
                 None

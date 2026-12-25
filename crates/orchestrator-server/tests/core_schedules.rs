@@ -180,6 +180,7 @@ async fn a_schedule_naming_a_modules_flow_is_kept_there_once_declared() {
             folders: vec![DeclaredFolder {
                 key: "source:erp".into(),
                 name: "Calidad · erp".into(),
+                permission: None,
             }],
             flows: vec![DeclaredFlow {
                 key: "dataset:sales".into(),
@@ -187,6 +188,7 @@ async fn a_schedule_naming_a_modules_flow_is_kept_there_once_declared() {
                 name: "sales".into(),
                 description: String::new(),
                 waits_for: Vec::new(),
+                permission: None,
             }],
         })
         .await

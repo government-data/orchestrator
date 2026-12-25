@@ -35,6 +35,9 @@ async fn effective(
         return StatusCode::UNAUTHORIZED.into_response();
     }
     core.subjects.lock().unwrap().push(q["subject"].clone());
+    if let Some(also) = q.get("also") {
+        core.subjects.lock().unwrap().push(format!("also={also}"));
+    }
     let (status, body) = core.answer.lock().unwrap().clone();
     (status, [("content-type", "application/json")], body).into_response()
 }
@@ -108,4 +111,33 @@ async fn what_the_core_says_a_person_holds() {
         answer(&core, status, body);
         assert_eq!(actions.held(&person).await, None, "{status} {body}");
     }
+}
+
+#[tokio::test]
+async fn other_modules_actions_come_with_their_statements() {
+    let (core, actions) = start().await;
+    let person = Person { id: "p".into() };
+    answer(
+        &core,
+        StatusCode::OK,
+        r#"{"subject": "p", "actions": ["orchestrator:ViewFlows", "quality:ViewSources"],
+            "everything": false, "also": ["quality:ViewSources"],
+            "statements": [{"effect": "Allow", "actions": ["quality:ViewSources"],
+                            "resources": ["source/erp"]}]}"#,
+    );
+    let also = [
+        "quality:ViewSources".to_string(),
+        "quality:Admin".to_string(),
+    ];
+    let e = actions.effective(&person, &also).await.unwrap();
+    assert_eq!(
+        core.subjects.lock().unwrap()[1],
+        "also=quality:ViewSources,quality:Admin"
+    );
+    assert!(e.held.can("quality:ViewSources", "source/erp"));
+    assert!(!e.held.can("quality:ViewSources", "source/crm"));
+    // An older core answers no statements: nothing held on them.
+    answer(&core, StatusCode::OK, r#"{"subject": "p", "actions": []}"#);
+    let e = actions.effective(&person, &also).await.unwrap();
+    assert!(!e.held.everything && e.held.statements.is_empty());
 }

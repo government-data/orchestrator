@@ -7,8 +7,8 @@ use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode};
 use orchestrator_server::{
-    people_router, EffectiveActions, EnginePort, FixedClock, People, PeopleState, Person,
-    PersonTokens,
+    people_router, Effect, Effective, EffectiveActions, EnginePort, FixedClock, Held, People,
+    PeopleState, Person, PersonTokens, Statement,
 };
 use serde_json::Value;
 use tower::ServiceExt;
@@ -26,14 +26,23 @@ impl PersonTokens for HeaderPerson {
     }
 }
 
-/// The core's answer for everyone; `None`: it does not answer.
+/// The core's answer for everyone; `None`: it does not answer. With it,
+/// the statements on other modules' resources everyone holds.
 #[derive(Clone, Default)]
-pub struct FakeCore(pub Arc<Mutex<Option<Vec<String>>>>);
+pub struct FakeCore(pub Arc<Mutex<Option<Vec<String>>>>, pub Arc<Mutex<Held>>);
 
 #[async_trait]
 impl EffectiveActions for FakeCore {
     async fn held(&self, _person: &Person) -> Option<Vec<String>> {
         self.0.lock().unwrap().clone()
+    }
+
+    async fn effective(&self, _person: &Person, _also: &[String]) -> Option<Effective> {
+        let actions = self.0.lock().unwrap().clone()?;
+        Some(Effective {
+            actions,
+            held: self.1.lock().unwrap().clone(),
+        })
     }
 }
 
@@ -41,6 +50,19 @@ impl FakeCore {
     /// The core says everyone holds `actions`.
     pub fn holds(&self, actions: &[&str]) {
         *self.0.lock().unwrap() = Some(actions.iter().map(|a| (*a).to_string()).collect());
+    }
+
+    /// The core says everyone holds `action` on `resources` (the `admin`
+    /// role with `everything`).
+    pub fn allows_on(&self, action: &str, resources: &[&str], everything: bool) {
+        *self.1.lock().unwrap() = Held {
+            everything,
+            statements: vec![Statement {
+                effect: Effect::Allow,
+                actions: vec![action.into()],
+                resources: resources.iter().map(|r| (*r).to_string()).collect(),
+            }],
+        };
     }
 
     /// The core does not answer.

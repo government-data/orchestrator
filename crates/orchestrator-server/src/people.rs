@@ -18,6 +18,7 @@ use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value};
 use tokio::sync::Mutex;
 
+use crate::access::Held;
 use crate::token::verified_claims;
 use crate::{Clock, Expected, Keys};
 
@@ -59,11 +60,31 @@ pub trait PersonTokens: Send + Sync + 'static {
     async fn person(&self, headers: &HeaderMap) -> Option<Person>;
 }
 
+/// What the core says a person holds: the actions, and the statements on
+/// resources of the actions asked with `also` (quality decision 0118).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Effective {
+    pub actions: Vec<String>,
+    pub held: Held,
+}
+
 /// Which of the orchestrator's actions a person holds, as the core says.
 #[async_trait]
 pub trait EffectiveActions: Send + Sync + 'static {
     /// The held actions; `None` when the core did not answer.
     async fn held(&self, person: &Person) -> Option<Vec<String>>;
+
+    /// The held actions and statements, with `also` (other modules' actions
+    /// the orchestrator checks for them) among those the core speaks of.
+    /// By default no statement: every `also` action is refused.
+    async fn effective(&self, person: &Person, also: &[String]) -> Option<Effective> {
+        let _ = also;
+        let actions = self.held(person).await?;
+        Some(Effective {
+            actions,
+            held: Held::default(),
+        })
+    }
 }
 
 /// A person's access token of the people client `expected.audience`
@@ -118,8 +139,9 @@ impl<K: Keys, C: Clock> PersonTokens for OidcPeople<K, C> {
     }
 }
 
-/// The actions a person held, by account id, and when the core said so.
-type Answers = HashMap<String, (DateTime<Utc>, Vec<String>)>;
+/// What a person held, by account id: when the core said so, the `also`
+/// it was asked with, and the answer.
+type Answers = HashMap<String, (DateTime<Utc>, Vec<String>, Effective)>;
 
 /// The core's answer per person, kept [`CACHED_FOR`]; [`Self::forget`]
 /// drops every answer (on `core.iam.changed`). No answer is not kept.
@@ -155,13 +177,32 @@ impl<E: EffectiveActions, C: Clock> EffectiveActions for CachedActions<E, C> {
     async fn held(&self, person: &Person) -> Option<Vec<String>> {
         let now = self.clock.now();
         let mut held = self.held.lock().await;
-        held.retain(|_, (at, _)| now - *at < CACHED_FOR);
-        if let Some((_, actions)) = held.get(&person.id) {
-            return Some(actions.clone());
+        held.retain(|_, (at, _, _)| now - *at < CACHED_FOR);
+        if let Some((_, _, e)) = held.get(&person.id) {
+            return Some(e.actions.clone());
         }
         let actions = self.inner.held(person).await?;
-        held.insert(person.id.clone(), (now, actions.clone()));
+        let e = Effective {
+            actions: actions.clone(),
+            held: Held::default(),
+        };
+        held.insert(person.id.clone(), (now, Vec::new(), e));
         Some(actions)
+    }
+
+    /// Kept as `held`, per person and `also`: another `also` asks again.
+    async fn effective(&self, person: &Person, also: &[String]) -> Option<Effective> {
+        let now = self.clock.now();
+        let mut held = self.held.lock().await;
+        held.retain(|_, (at, _, _)| now - *at < CACHED_FOR);
+        if let Some((_, asked, e)) = held.get(&person.id) {
+            if asked == also {
+                return Some(e.clone());
+            }
+        }
+        let e = self.inner.effective(person, also).await?;
+        held.insert(person.id.clone(), (now, also.to_vec(), e.clone()));
+        Some(e)
     }
 }
 
@@ -206,6 +247,32 @@ impl std::fmt::Debug for People {
 impl People {
     pub fn new(tokens: Arc<dyn PersonTokens>, actions: Arc<dyn EffectiveActions>) -> Self {
         Self { tokens, actions }
+    }
+
+    /// The caller and what they hold, with `also` (see
+    /// [`EffectiveActions::effective`]), if they are signed in and hold
+    /// `action` now.
+    pub async fn allow_with(
+        &self,
+        headers: &HeaderMap,
+        action: &str,
+        also: &[String],
+    ) -> Result<(Person, Effective), Refused> {
+        let person = self
+            .tokens
+            .person(headers)
+            .await
+            .ok_or(Refused::NotSignedIn)?;
+        let effective = self
+            .actions
+            .effective(&person, also)
+            .await
+            .ok_or(Refused::Unavailable)?;
+        if effective.actions.iter().any(|a| a == action) {
+            Ok((person, effective))
+        } else {
+            Err(Refused::NotAllowed)
+        }
     }
 
     /// The caller, if they are signed in and hold `action` now.

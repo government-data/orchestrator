@@ -90,7 +90,7 @@
     "resumeSelected": "Resume",
     "clearSelection": "Clear the selection",
     "details": "See the task",
-    "byModule": "The {{owner}} module starts its runs"
+    "byModule": "The {{owner}} module starts, stops and pauses its runs"
   },
   "pager": {
     "label": "Pages",
@@ -219,7 +219,7 @@
     "keptByCoreHelp": "The core keeps it: only the core changes it",
     "runOf": "Run of {{date}}",
     "openRun": "Open on its page",
-    "ownedBy": "Kept by the {{owner}} module: the module starts its runs; it is not run by hand.",
+    "ownedBy": "Kept by the {{owner}} module: the module starts, stops and pauses its runs; they are not handled by hand.",
     "waitsFor": "Waits for",
     "waitsForHelp": "Its cut of the day waits for these tasks' cuts"
   }
