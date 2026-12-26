@@ -78,6 +78,18 @@ export interface Flow {
   owner?: string | null;
   /** The tasks whose runs of the day it waits for. */
   waits_for?: { id: string; name: string }[];
+  /** The core's own flow (retired: the core starts its runs). */
+  core?: boolean;
+  /** What the person may do with it now (their permissions and what the
+   * flow allows); absent from an older server. */
+  may?: FlowMay;
+}
+
+/** What a person may do with a flow. */
+export interface FlowMay {
+  run: boolean;
+  cancel: boolean;
+  pause: boolean;
 }
 
 /** A flow's runs, schedules and last deploy, for the list. */

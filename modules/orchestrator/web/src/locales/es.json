@@ -90,7 +90,11 @@
     "resumeSelected": "Reanudar",
     "clearSelection": "Quitar la selección",
     "details": "Ver el task",
-    "byModule": "El módulo {{owner}} inicia, detiene y pausa sus ejecuciones"
+    "byModule": "El módulo {{owner}} inicia, detiene y pausa sus ejecuciones",
+    "byCore": "El núcleo inicia las ejecuciones de este task",
+    "cannotRun": "Ejecutar requiere el permiso «orchestrator:RunWorkflow»",
+    "cannotPause": "Pausar requiere el permiso «orchestrator:ManageFlows»",
+    "cannotCancel": "Cancelar requiere el permiso «orchestrator:RunWorkflow»"
   },
   "pager": {
     "label": "Páginas",

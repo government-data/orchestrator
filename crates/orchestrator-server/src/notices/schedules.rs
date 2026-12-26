@@ -60,6 +60,7 @@ pub fn skipped(s: &SkippedFires) -> Option<Notice> {
             ),
             200,
         ),
+        s.permission.as_ref(),
     );
     let (mut es, mut en) = (Vec::new(), Vec::new());
     if s.window_fires > 0 {
@@ -128,6 +129,7 @@ pub fn stopped(s: &StoppedSchedule) -> Notice {
             &format!("{} stopped", capital(&en_name)),
             200,
         ),
+        s.permission.as_ref(),
     );
     b["detail"] = both(
         &format!(

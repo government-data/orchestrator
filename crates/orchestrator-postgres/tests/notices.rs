@@ -264,6 +264,36 @@ async fn notes_are_summed_per_day_and_stops_last_while_disabled() {
     assert_eq!(skipped.len(), 1);
     assert_eq!((skipped[0].window_fires, skipped[0].missed_fires), (3, 3));
     assert_eq!(skipped[0].flow_name, "load");
+    assert_eq!(skipped[0].permission, None);
+    // A folder that asks for a permission: its schedules' notes carry it
+    // (quality decision 0118), a flow's own before its folder's.
+    sqlx::query(
+        "UPDATE folders SET permission_action = 'quality:ViewSources',
+                            permission_resource = 'source/s1'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let guarded = store.notice_skipped_fires(since).await.unwrap();
+    assert_eq!(
+        guarded[0].permission,
+        Some(orchestrator_postgres::Permission {
+            action: "quality:ViewSources".into(),
+            resource: "source/s1".into(),
+        })
+    );
+    sqlx::query(
+        "UPDATE flows SET permission_action = 'quality:ViewResults',
+                          permission_resource = 'dataset/d'",
+    )
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let own = store.notice_skipped_fires(since).await.unwrap();
+    assert_eq!(
+        own[0].permission.as_ref().map(|p| p.resource.as_str()),
+        Some("dataset/d")
+    );
 
     store.note_schedule(&note("stopped", 0)).await.unwrap();
     assert!(
@@ -280,6 +310,7 @@ async fn notes_are_summed_per_day_and_stops_last_while_disabled() {
         .unwrap();
     let stopped = store.notice_stopped_schedules(since).await.unwrap();
     assert_eq!(stopped[0].detail, "invalid cron expression: x");
+    assert!(stopped[0].permission.is_some());
 
     store
         .notice_told("orchestrator:a", "d1", true)
@@ -298,4 +329,34 @@ async fn notes_are_summed_per_day_and_stops_last_while_disabled() {
         .unwrap();
     assert!(store.notices_told().await.unwrap().is_empty());
     assert!(store.notice_skipped_fires(since).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn runs_and_schedules_gone_are_named() {
+    let db = common::database().await;
+    let store = db.store();
+    let folder = store.create_folder("sales").await.unwrap();
+    let flow = store
+        .create_flow(&new_flow(&folder.id, "load"))
+        .await
+        .unwrap();
+    let s = schedule(&store, &flow.id).await;
+    let t = at("2026-12-25T10:00:00Z");
+    let r = run(&db.pool, &flow.id, "failed", "manual", None, t, None).await;
+    let never = "55555555-5555-5555-5555-555555555555".to_owned();
+    let (runs, schedules) = store
+        .notice_subjects_gone(&[never.clone(), r.clone()], &[s.clone(), "x".into()])
+        .await
+        .unwrap();
+    assert_eq!((runs, schedules), (vec![never], vec!["x".to_owned()]));
+    // The flow deleted: its runs and schedules go with it.
+    sqlx::query("DELETE FROM flows")
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    let (runs, schedules) = store
+        .notice_subjects_gone(std::slice::from_ref(&r), std::slice::from_ref(&s))
+        .await
+        .unwrap();
+    assert_eq!((runs, schedules), (vec![r], vec![s]));
 }

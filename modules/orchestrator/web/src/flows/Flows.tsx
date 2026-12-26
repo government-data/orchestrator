@@ -16,6 +16,8 @@ import {
   STATUS_FILTERS,
   versionText,
   hasVersions,
+  flowMay,
+  whyNot,
 } from "./flows";
 
 type Params = { engine?: string; folder?: string; status?: string; q?: string };
@@ -93,8 +95,9 @@ export const Flows = () => {
   const allShown = () => shown().length > 0 && shown().every((f) => selected().has(f.id));
   const pauseChosen = (paused: boolean) =>
     act("batch", async () => {
-      // A module's flow is its module's to pause: left out.
-      await Promise.all(chosen().filter((f) => !f.owner).map((f) => api.pauseFlow(f.id, paused)));
+      // A module's flow (and the core's) is not a person's to pause, nor
+      // one the person may not pause: left out.
+      await Promise.all(chosen().filter((f) => flowMay(f).pause).map((f) => api.pauseFlow(f.id, paused)));
       setSelected(new Set<string>());
     });
 
@@ -312,16 +315,21 @@ const FlowRow = (props: {
   const last = () => sum()?.last_run ?? null;
   const open = () => lastOpen(f());
   const page = () => `/flows/${f().id}`;
+  const may = () => flowMay(f());
+  /** Why `what` is not offered, in words; `null` when it is. */
+  const blocked = (what: "run" | "cancel" | "pause") => {
+    const why = whyNot(f(), what);
+    return why ? t(`flows.${why.key}`, { owner: why.owner ?? "" }) : null;
+  };
   const runLabel = () =>
-    f().owner
-      ? t("flows.byModule", { owner: f().owner })
-      : !f().enabled
+    blocked("run") ??
+    (!f().enabled
       ? t("flows.disabledFlow")
       : open()
         ? last()?.state === "queued"
           ? t("flows.alreadyQueued")
           : t("flows.alreadyRunning")
-        : t("flows.runFlow", { name: f().name });
+        : t("flows.runFlow", { name: f().name }));
   return (
     <tr classList={{ "row--disabled": !f().enabled }}>
       <td class="table__check">
@@ -458,34 +466,29 @@ const FlowRow = (props: {
             tone="primary"
             label={runLabel()}
             busy={open() || props.busy(`run:${f().id}`)}
-            disabled={!f().enabled || !!f().owner}
+            disabled={!may().run}
             onClick={props.onRun}
           />
           <RowButton
             icon="stop"
             tone="danger"
             label={
-              f().owner
-                ? t("flows.byModule", { owner: f().owner })
-                : open()
-                  ? t("flows.cancelRun")
-                  : t("flows.nothingToCancel")
+              blocked("cancel") ?? (open() ? t("flows.cancelRun") : t("flows.nothingToCancel"))
             }
             busy={props.busy(`cancel:${f().id}`)}
-            disabled={!open() || !!f().owner}
+            disabled={!open() || !may().cancel}
             onClick={props.onCancel}
           />
           <RowButton
             icon={f().paused_at ? "resume" : "pause"}
             label={
-              f().owner
-                ? t("flows.byModule", { owner: f().owner })
-                : f().paused_at
-                  ? t("flows.resumeFlow", { name: f().name })
-                  : t("flows.pauseFlow", { name: f().name })
+              blocked("pause") ??
+              (f().paused_at
+                ? t("flows.resumeFlow", { name: f().name })
+                : t("flows.pauseFlow", { name: f().name }))
             }
             busy={props.busy(`pause:${f().id}`)}
-            disabled={!!f().owner}
+            disabled={!may().pause}
             onClick={props.onPause}
           />
           <RowLink
