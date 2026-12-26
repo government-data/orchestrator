@@ -23,6 +23,9 @@ use crate::{Clock, PeopleState, Person};
 pub(crate) struct Sight {
     hidden_folders: HashSet<String>,
     hidden_flows: HashSet<String>,
+    /// The orchestrator's actions the person holds (what the pages may
+    /// offer them).
+    actions: HashSet<String>,
 }
 
 impl Sight {
@@ -44,6 +47,17 @@ impl Sight {
             }
         }
         sight
+    }
+
+    /// The same, holding `actions`.
+    pub(crate) fn holding(mut self, actions: &[String]) -> Self {
+        self.actions = actions.iter().cloned().collect();
+        self
+    }
+
+    /// Whether the person holds `action`.
+    pub(crate) fn holds(&self, action: &str) -> bool {
+        self.actions.contains(action)
     }
 
     pub(crate) fn folder(&self, folder_id: &str) -> bool {
@@ -92,7 +106,10 @@ pub(crate) async fn allow_seeing<C: Clock>(
         .allow_with(headers, action, &also)
         .await
         .map_err(|r| Box::new(r.into_response()))?;
-    Ok((person, Sight::of(&guards, &effective.held)))
+    Ok((
+        person,
+        Sight::of(&guards, &effective.held).holding(&effective.actions),
+    ))
 }
 
 #[cfg(test)]

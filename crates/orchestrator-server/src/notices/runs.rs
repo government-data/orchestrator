@@ -52,7 +52,7 @@ pub fn manual(r: &NoticeRun, window: Option<&str>) -> Notice {
             format!("“{name}” failed"),
         ),
     };
-    let mut b = body(state, both(&es, &en, 200));
+    let mut b = body(state, both(&es, &en, 200), r.permission.as_ref());
     b["link"] = json!(run_link(&r.id));
     if let Some(p) = progress(r, window) {
         b["progress"] = p;
@@ -223,6 +223,7 @@ pub fn schedule(f: &ScheduleFailures) -> Option<Notice> {
                     &format!("“{name}”'s schedule is failing"),
                     200,
                 ),
+                r.permission.as_ref(),
             );
             b["link"] = json!(run_link(&r.id));
             let mut d = failure(r).unwrap_or_else(|| both("", "", 2000));
@@ -246,6 +247,7 @@ pub fn schedule(f: &ScheduleFailures) -> Option<Notice> {
                     &format!("“{name}”'s schedule works again"),
                     200,
                 ),
+                r.permission.as_ref(),
             );
             b["link"] = json!(run_link(id));
             b["detail"] = both(

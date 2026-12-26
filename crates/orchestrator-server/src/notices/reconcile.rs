@@ -2,7 +2,10 @@
 //! core was told (`notifications_sent`). A body whose digest is the one
 //! told is not sent again; a removable notification no longer wanted is
 //! removed; a call that fails is left untold, so the next round sends it
-//! again. Best effort: nothing else waits for it.
+//! again. One whose run or schedule is gone (deleted with its flow, or by
+//! a person) is removed too, whatever it was; so is one the core refused
+//! (an older core that does not take its audience: better none than one
+//! seen by whom it was before). Best effort: nothing else waits for it.
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,6 +21,16 @@ use super::{digest, runs, schedules, Notice};
 /// How far back the producers look: the core keeps a finished
 /// notification 3 days.
 pub const LOOK_BACK_DAYS: i64 = 3;
+
+/// How a body the core refused is kept told (`refused:<digest>`): not sent
+/// again until it changes, or until the hourly [`retry_refused`] (the core
+/// may have been updated to take it).
+pub const REFUSED: &str = "refused:";
+
+/// Forgets the refused bodies, so the next round sends them again.
+pub async fn retry_refused(store: &PgStore) -> Result<u64, StoreError> {
+    store.notices_forget_digest_prefix(REFUSED).await
+}
 
 /// What the core answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +106,68 @@ pub async fn wanted(store: &PgStore, now: DateTime<Utc>) -> Result<Vec<Notice>, 
     Ok(out)
 }
 
+/// What a notification's key is about: a run (by its first attempt) or a
+/// schedule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Subject {
+    Run(String),
+    Schedule(String),
+}
+
+/// The subject of one of the orchestrator's keys
+/// (`orchestrator:run:<root>`, `…:schedule-failed:<s>`,
+/// `…:schedule-stopped:<s>`, `…:skipped:<s>:<day>`), if it names one.
+#[must_use]
+pub fn subject(key: &str) -> Option<Subject> {
+    let rest = key.strip_prefix("orchestrator:")?;
+    let (kind, rest) = rest.split_once(':')?;
+    let id = rest
+        .split(':')
+        .next()
+        .filter(|id| !id.is_empty())?
+        .to_owned();
+    match kind {
+        "run" => Some(Subject::Run(id)),
+        "schedule-failed" | "schedule-stopped" | "skipped" => Some(Subject::Schedule(id)),
+        _ => None,
+    }
+}
+
+/// The told keys not wanted now whose run or schedule is gone.
+async fn gone(
+    store: &PgStore,
+    told: &HashMap<String, (String, bool)>,
+    wanted: &HashSet<&str>,
+) -> Result<HashSet<String>, StoreError> {
+    let mut runs = Vec::new();
+    let mut schedules = Vec::new();
+    let mut of = Vec::new();
+    for key in told.keys().filter(|k| !wanted.contains(k.as_str())) {
+        match subject(key) {
+            Some(Subject::Run(id)) => {
+                runs.push(id.clone());
+                of.push((key.clone(), Subject::Run(id)));
+            }
+            Some(Subject::Schedule(id)) => {
+                schedules.push(id.clone());
+                of.push((key.clone(), Subject::Schedule(id)));
+            }
+            None => {}
+        }
+    }
+    let (gone_runs, gone_schedules) = store.notice_subjects_gone(&runs, &schedules).await?;
+    let gone_runs: HashSet<String> = gone_runs.into_iter().collect();
+    let gone_schedules: HashSet<String> = gone_schedules.into_iter().collect();
+    Ok(of
+        .into_iter()
+        .filter(|(_, s)| match s {
+            Subject::Run(id) => gone_runs.contains(id),
+            Subject::Schedule(id) => gone_schedules.contains(id),
+        })
+        .map(|(k, _)| k)
+        .collect())
+}
+
 /// One round at `now`: sends what changed, removes what went.
 pub async fn round(
     store: &PgStore,
@@ -109,7 +184,10 @@ pub async fn round(
     let mut done = Round::default();
     for n in &wanted {
         let d = digest(&n.body);
-        if told.get(&n.key).is_some_and(|(t, _)| *t == d) {
+        if told
+            .get(&n.key)
+            .is_some_and(|(t, _)| *t == d || t.strip_prefix(REFUSED) == Some(d.as_str()))
+        {
             continue;
         }
         match bell.put(&n.key, &n.body).await {
@@ -122,9 +200,16 @@ pub async fn round(
                 return Ok(done);
             }
             Err(BellError::Refused(why)) => {
-                // Not sent again until the body changes.
+                // Not sent again until the body changes; what the bell had
+                // under the key (an earlier body, maybe for a wider
+                // audience) leaves it.
                 tracing::warn!(key = n.key, why, "the bell refused a notification");
-                store.notice_told(&n.key, &d, n.removable).await?;
+                if let Err(e) = bell.remove(&n.key).await {
+                    tracing::warn!(key = n.key, error = ?e, "the refused notification was not removed");
+                }
+                store
+                    .notice_told(&n.key, &format!("{REFUSED}{d}"), n.removable)
+                    .await?;
                 done.failed += 1;
             }
             Err(BellError::Down(why)) => {
@@ -135,8 +220,9 @@ pub async fn round(
         }
     }
     let wanted_keys: HashSet<&str> = wanted.iter().map(|n| n.key.as_str()).collect();
+    let gone = gone(store, &told, &wanted_keys).await?;
     for (key, (_, removable)) in &told {
-        if wanted_keys.contains(key.as_str()) || !removable {
+        if wanted_keys.contains(key.as_str()) || !(*removable || gone.contains(key.as_str())) {
             continue;
         }
         match bell.remove(key).await {

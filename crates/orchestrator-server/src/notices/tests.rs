@@ -1,8 +1,11 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use orchestration_model::RunState;
-use orchestrator_postgres::{NoticeRun, ScheduleFailures, SkippedFires, StoppedSchedule};
+use orchestrator_postgres::{
+    NoticeRun, Permission, ScheduleFailures, SkippedFires, StoppedSchedule,
+};
 use serde_json::{json, Value};
 
+use super::reconcile::{subject, Subject};
 use super::runs::{engine_words, manual, schedule};
 use super::schedules::{skipped, stopped};
 use super::{digest, duration, key, Notice};
@@ -31,6 +34,7 @@ fn run(state: RunState) -> NoticeRun {
         error_class: None,
         counts: json!({}),
         cause: None,
+        permission: None,
     }
 }
 
@@ -51,10 +55,12 @@ fn valid(n: &Notice) {
         let t = b["title"][l].as_str().unwrap();
         assert!(!t.is_empty() && t.chars().count() <= 200);
     }
-    assert_eq!(
-        b["audience"],
-        json!({"action": "orchestrator:ViewFlows", "resource": "*"})
-    );
+    assert!(b["audience"]["action"]
+        .as_str()
+        .is_some_and(|a| a.contains(':')));
+    assert!(b["audience"]["resource"]
+        .as_str()
+        .is_some_and(|r| !r.is_empty()));
     if let Some(link) = b.get("link").and_then(Value::as_str) {
         assert!(link.starts_with("/apps/orchestrator/") && !link.contains(' '));
     }
@@ -206,6 +212,7 @@ fn skips(window: u32, missed: u32, core: Option<&str>) -> SkippedFires {
         missed_fires: missed,
         first_fire: Some(at("2026-12-25T01:00:00Z")),
         last_fire: Some(at("2026-12-25T03:00:00Z")),
+        permission: None,
     }
 }
 
@@ -233,7 +240,7 @@ fn fires_not_run_are_counted_per_day() {
     valid(&core);
     assert_eq!(
         core.body["title"]["en"],
-        "The quality schedule “cut-asesores”: 1 fire not run"
+        "The quality schedule of “daily load”: 1 fire not run"
     );
     assert!(skipped(&skips(0, 0, None)).is_none());
 }
@@ -247,6 +254,7 @@ fn a_stopped_schedule_is_removable() {
         core_id: None,
         detail: "invalid cron expression: x".into(),
         noted_at: at("2026-12-25T10:00:00Z"),
+        permission: None,
     });
     valid(&n);
     assert!(n.removable);
@@ -264,4 +272,49 @@ fn digests_and_durations() {
     assert_eq!(digest(&json!({})).len(), 64);
     assert_eq!(duration(12), "12 s");
     assert_eq!(duration(7_500), "2 h 5 min");
+}
+
+#[test]
+fn a_notice_is_seen_by_whoever_may_see_its_flow() {
+    let open = skipped(&skips(1, 0, None)).unwrap();
+    assert_eq!(
+        open.body["audience"],
+        json!({"action": "orchestrator:ViewFlows", "resource": "*"})
+    );
+    let mut guarded = skips(1, 0, Some("cut-asesores"));
+    guarded.permission = Some(Permission {
+        action: "quality:ViewSources".into(),
+        resource: "source/sqlserver".into(),
+    });
+    let n = skipped(&guarded).unwrap();
+    valid(&n);
+    assert_eq!(
+        n.body["audience"],
+        json!({"action": "quality:ViewSources", "resource": "source/sqlserver"})
+    );
+    let mut r = run(RunState::Failed);
+    r.permission = guarded.permission.clone();
+    assert_eq!(manual(&r, None).body["audience"], n.body["audience"]);
+}
+
+#[test]
+fn a_key_names_its_run_or_schedule() {
+    let s = "44444444-4444-4444-4444-444444444444";
+    assert_eq!(
+        subject(&format!("orchestrator:run:{s}")),
+        Some(Subject::Run(s.into()))
+    );
+    for kind in ["schedule-failed", "schedule-stopped"] {
+        assert_eq!(
+            subject(&format!("orchestrator:{kind}:{s}")),
+            Some(Subject::Schedule(s.into()))
+        );
+    }
+    assert_eq!(
+        subject(&format!("orchestrator:skipped:{s}:2026-12-25")),
+        Some(Subject::Schedule(s.into()))
+    );
+    assert_eq!(subject("orchestrator:other:x"), None);
+    assert_eq!(subject("quality:run:x"), None);
+    assert_eq!(subject("orchestrator:run:"), None);
 }

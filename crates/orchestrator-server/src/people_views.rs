@@ -23,8 +23,8 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
-use crate::people_sight::allow_seeing;
-use crate::{Clock, PeopleState, VIEW_FLOWS};
+use crate::people_sight::{allow_seeing, Sight};
+use crate::{Clock, PeopleState, MANAGE_FLOWS, RUN_WORKFLOW, VIEW_FLOWS};
 
 pub(crate) fn routes<C: Clock + Clone>(state: Arc<PeopleState<C>>) -> Router {
     Router::new()
@@ -106,15 +106,21 @@ async fn flows<C: Clock>(
         Ok(found) => found,
         Err(e) => return failed(&e),
     };
+    let core_flow = match s.port.store.core_flow().await {
+        Ok(id) => id,
+        Err(e) => return failed(&e),
+    };
     let flows: Vec<Value> = flows
         .into_iter()
         .filter(|flow| sight.flow(&flow.id, &flow.folder_id))
         .map(|flow| {
             let summary = by_flow.remove(&flow.id).map(|sum| summary_json(&sum));
             let module = facts.get(&flow.id);
+            let core = core_flow.as_deref() == Some(flow.id.as_str());
             let mut flow = json!(flow);
             flow["summary"] = summary.unwrap_or(Value::Null);
             module_json(&mut flow, module);
+            may_json(&mut flow, &sight, core);
             flow
         })
         .collect();
@@ -175,11 +181,35 @@ async fn flow<C: Clock>(
         Ok(found) => found,
         Err(e) => return failed(&e),
     };
+    let core = match s.port.store.core_flow().await {
+        Ok(id) => id.as_deref() == Some(flow.id.as_str()),
+        Err(e) => return failed(&e),
+    };
     let module = facts.get(&flow.id);
     let mut flow = json!(flow);
     flow["summary"] = summary;
     module_json(&mut flow, module);
+    may_json(&mut flow, &sight, core);
     Json(flow).into_response()
+}
+
+/// What the person may do with a flow, so a page offers only that:
+/// `core` (the core's own flow, which the core starts), and `may`:
+/// `run` (`orchestrator:RunWorkflow`, an enabled flow of a person),
+/// `cancel` (its runs; `RunWorkflow`, not a module's), `pause`
+/// (`orchestrator:ManageFlows`, a person's flow). A module's flow and the
+/// core's are their own to start and pause (409 otherwise).
+fn may_json(flow: &mut Value, sight: &Sight, core: bool) {
+    let module = flow["owner"].is_string();
+    let enabled = flow["enabled"].as_bool().unwrap_or(false);
+    let person_s = !module && !core;
+    let runs = sight.holds(RUN_WORKFLOW);
+    flow["core"] = json!(core);
+    flow["may"] = json!({
+        "run": person_s && enabled && runs,
+        "cancel": !module && runs,
+        "pause": person_s && sight.holds(MANAGE_FLOWS),
+    });
 }
 
 /// A module's flow (quality decision 0118): `owner` (the module that

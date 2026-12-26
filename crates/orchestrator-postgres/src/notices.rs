@@ -10,7 +10,7 @@ use serde_json::Value;
 use sqlx::postgres::PgRow;
 use sqlx::Row;
 
-use crate::{corrupt, PgStore, StoreError};
+use crate::{corrupt, Permission, PgStore, StoreError};
 
 /// A run as its notification needs it: the newest attempt of a run and
 /// its repetitions, with the first attempt's id (`root`).
@@ -36,6 +36,9 @@ pub struct NoticeRun {
     /// A failed run's newest line of the system log naming the engine's
     /// own words (`…: <engine> says: …`), else its newest system line.
     pub cause: Option<String>,
+    /// What a person must hold to see its flow (the flow's, else its
+    /// folder's, quality decision 0118); `None`: whoever sees flows.
+    pub permission: Option<Permission>,
 }
 
 /// A schedule of a person whose runs failed: the newest failure, how many
@@ -62,6 +65,8 @@ pub struct SkippedFires {
     pub missed_fires: u32,
     pub first_fire: Option<DateTime<Utc>>,
     pub last_fire: Option<DateTime<Utc>>,
+    /// What a person must hold to see its flow; `None`: whoever sees flows.
+    pub permission: Option<Permission>,
 }
 
 /// A schedule the scheduler stopped: its next fire could not be computed.
@@ -73,6 +78,8 @@ pub struct StoppedSchedule {
     pub core_id: Option<String>,
     pub detail: String,
     pub noted_at: DateTime<Utc>,
+    /// What a person must hold to see its flow; `None`: whoever sees flows.
+    pub permission: Option<Permission>,
 }
 
 /// A note of the scheduler about a schedule.
@@ -99,7 +106,10 @@ pub struct Told {
 const NOTICE_COLUMNS: &str = "r.id::text AS id, r.flow_id::text AS flow_id, f.name AS flow_name,
     fo.name AS folder_name, r.engine, r.cluster, r.state, r.schedule_id::text AS schedule_id,
     r.attempt, r.queued_at, r.started_at, r.finished_at, r.progress_fraction, r.interruption,
-    r.error_class, r.counts,
+    r.error_class, r.counts, CASE WHEN f.permission_action IS NOT NULL THEN f.permission_action
+         ELSE fo.permission_action END AS permission_action,
+    CASE WHEN f.permission_action IS NOT NULL THEN f.permission_resource
+         ELSE fo.permission_resource END AS permission_resource,
     CASE WHEN r.state IN ('failed', 'timed_out', 'lost') THEN COALESCE(
         (SELECT g.line FROM run_logs g WHERE g.run_id = r.id AND g.stream = 'system'
             AND g.line LIKE '% says: %' ORDER BY g.seq DESC LIMIT 1),
@@ -139,7 +149,17 @@ fn notice_run(r: &PgRow, root: String) -> Result<NoticeRun, StoreError> {
         error_class: r.try_get("error_class")?,
         counts: r.try_get("counts")?,
         cause: r.try_get("cause")?,
+        permission: permission(r)?,
     })
+}
+
+/// The `permission_action` and `permission_resource` of a row, if any.
+fn permission(r: &PgRow) -> Result<Option<Permission>, StoreError> {
+    let action: Option<String> = r.try_get("permission_action")?;
+    let resource: Option<String> = r.try_get("permission_resource")?;
+    Ok(action
+        .zip(resource)
+        .map(|(action, resource)| Permission { action, resource }))
 }
 
 fn count(n: i64) -> u32 {
@@ -233,12 +253,18 @@ impl PgStore {
                     COALESCE(sum(n.fires) FILTER (WHERE n.kind = 'window'), 0) AS window_fires,
                     COALESCE(sum(n.fires) FILTER (WHERE n.kind = 'missed'), 0) AS missed_fires,
                     max(w.name) AS window_name, min(n.first_fire) AS first_fire,
-                    max(n.last_fire) AS last_fire
+                    max(n.last_fire) AS last_fire,
+                    CASE WHEN f.permission_action IS NOT NULL THEN f.permission_action
+                        ELSE fo.permission_action END AS permission_action,
+                   CASE WHEN f.permission_action IS NOT NULL THEN f.permission_resource
+                        ELSE fo.permission_resource END AS permission_resource
                FROM schedule_notes n JOIN schedules sc ON sc.id = n.schedule_id
-               JOIN flows f ON f.id = sc.flow_id
+               JOIN flows f ON f.id = sc.flow_id JOIN folders fo ON fo.id = f.folder_id
                LEFT JOIN maintenance_windows w ON w.id = n.window_id
               WHERE n.kind IN ('window', 'missed') AND n.noted_at >= $1
-              GROUP BY n.schedule_id, sc.flow_id, f.name, sc.core_id, day
+              GROUP BY n.schedule_id, sc.flow_id, f.name, sc.core_id, day,
+                       f.permission_action, f.permission_resource,
+                       fo.permission_action, fo.permission_resource
               ORDER BY day DESC LIMIT 500",
         )
         .bind(since)
@@ -257,6 +283,7 @@ impl PgStore {
                     missed_fires: count(r.try_get("missed_fires")?),
                     first_fire: r.try_get("first_fire")?,
                     last_fire: r.try_get("last_fire")?,
+                    permission: permission(r)?,
                 })
             })
             .collect()
@@ -270,9 +297,13 @@ impl PgStore {
         let rows = sqlx::query(
             "SELECT DISTINCT ON (n.schedule_id) n.schedule_id::text AS schedule_id,
                     sc.flow_id::text AS flow_id, f.name AS flow_name, sc.core_id,
-                    COALESCE(n.detail, '') AS detail, n.noted_at
+                    COALESCE(n.detail, '') AS detail, n.noted_at,
+                    CASE WHEN f.permission_action IS NOT NULL THEN f.permission_action
+                        ELSE fo.permission_action END AS permission_action,
+                   CASE WHEN f.permission_action IS NOT NULL THEN f.permission_resource
+                        ELSE fo.permission_resource END AS permission_resource
                FROM schedule_notes n JOIN schedules sc ON sc.id = n.schedule_id
-               JOIN flows f ON f.id = sc.flow_id
+               JOIN flows f ON f.id = sc.flow_id JOIN folders fo ON fo.id = f.folder_id
               WHERE n.kind = 'stopped' AND n.noted_at >= $1 AND NOT sc.enabled
               ORDER BY n.schedule_id, n.noted_at DESC",
         )
@@ -288,9 +319,38 @@ impl PgStore {
                     core_id: r.try_get("core_id")?,
                     detail: r.try_get("detail")?,
                     noted_at: r.try_get("noted_at")?,
+                    permission: permission(r)?,
                 })
             })
             .collect()
+    }
+
+    /// Of `runs` and `schedules` (ids as text), those that are not there
+    /// any more (deleted with their flow, or by a person): their
+    /// notifications leave the bell.
+    pub async fn notice_subjects_gone(
+        &self,
+        runs: &[String],
+        schedules: &[String],
+    ) -> Result<(Vec<String>, Vec<String>), StoreError> {
+        if runs.is_empty() && schedules.is_empty() {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let gone_runs: Vec<String> = sqlx::query_scalar(
+            "SELECT x FROM unnest($1::text[]) x
+              WHERE NOT EXISTS (SELECT 1 FROM runs r WHERE r.id::text = x)",
+        )
+        .bind(runs)
+        .fetch_all(&self.pool)
+        .await?;
+        let gone_schedules: Vec<String> = sqlx::query_scalar(
+            "SELECT x FROM unnest($1::text[]) x
+              WHERE NOT EXISTS (SELECT 1 FROM schedules s WHERE s.id::text = x)",
+        )
+        .bind(schedules)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok((gone_runs, gone_schedules))
     }
 
     /// Notes what a schedule's fire did not do.
@@ -346,6 +406,15 @@ impl PgStore {
         .execute(&self.pool)
         .await?;
         Ok(())
+    }
+
+    /// Forgets every told key whose digest starts with `prefix`.
+    pub async fn notices_forget_digest_prefix(&self, prefix: &str) -> Result<u64, StoreError> {
+        let done = sqlx::query("DELETE FROM notifications_sent WHERE starts_with(digest, $1)")
+            .bind(prefix)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
     }
 
     /// Forgets `key` (removed from the bell).

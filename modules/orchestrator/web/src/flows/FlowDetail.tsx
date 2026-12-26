@@ -11,8 +11,14 @@ import { isOpen } from "../runs/runs";
 import { StateBadge } from "../runs/StateBadge";
 import { EngineChip } from "./FlowParts";
 import { FlowRuns } from "./FlowRuns";
-import { flowStatus, formatSeconds, hasVersions, versionText } from "./flows";
+import { flowMay, flowStatus, formatSeconds, hasVersions, versionText, whyNot } from "./flows";
 import "./flows.css";
+
+/** Why `what` is not offered on `flow`, in words; `null` when it is. */
+const why = (flow: Flow, what: "run" | "cancel" | "pause") => {
+  const w = whyNot(flow, what);
+  return w ? t(`flows.${w.key}`, { owner: w.owner ?? "" }) : null;
+};
 
 /** The runs the page reads: the newest, for the bars and Stop. */
 const RUNS = 50;
@@ -93,8 +99,8 @@ export const FlowDetail = () => {
                 <button
                   type="button"
                   class="btn btn--primary"
-                  disabled={!!busy() || !f().enabled}
-                  title={f().enabled ? t("flow.runHelp") : t("flows.disabledFlow")}
+                  disabled={!!busy() || !flowMay(f()).run}
+                  title={why(f(), "run") ?? (f().enabled ? t("flow.runHelp") : t("flows.disabledFlow"))}
                   onClick={() => void run()}
                 >
                   <Icon name="play" /> {t("flow.run")}
@@ -102,8 +108,8 @@ export const FlowDetail = () => {
                 <button
                   type="button"
                   class="btn"
-                  disabled={!!busy() || !f().enabled}
-                  title={t("flow.runWithHelp")}
+                  disabled={!!busy() || !flowMay(f()).run}
+                  title={why(f(), "run") ?? t("flow.runWithHelp")}
                   onClick={() => setAsking((a) => !a)}
                 >
                   <Icon name="play" /> {t("flow.runWith")}
@@ -111,8 +117,11 @@ export const FlowDetail = () => {
               <button
                 type="button"
                 class="btn btn--danger"
-                disabled={!!busy() || open().length === 0}
-                title={open().length === 0 ? t("flows.nothingToCancel") : t("flow.stopHelp", { count: open().length })}
+                disabled={!!busy() || open().length === 0 || !flowMay(f()).cancel}
+                title={
+                  why(f(), "cancel") ??
+                  (open().length === 0 ? t("flows.nothingToCancel") : t("flow.stopHelp", { count: open().length }))
+                }
                 onClick={() => void stop()}
               >
                 <Icon name="stop" /> {t("flow.stop")}
@@ -120,8 +129,8 @@ export const FlowDetail = () => {
               <button
                 type="button"
                 class="btn"
-                disabled={!!busy()}
-                title={f().paused_at ? t("flow.resumeHelp") : t("flow.pauseHelp")}
+                disabled={!!busy() || !flowMay(f()).pause}
+                title={why(f(), "pause") ?? (f().paused_at ? t("flow.resumeHelp") : t("flow.pauseHelp"))}
                 onClick={() => void togglePause(f())}
               >
                 <Icon name={f().paused_at ? "resume" : "pause"} /> {f().paused_at ? t("flow.resume") : t("flow.pause")}

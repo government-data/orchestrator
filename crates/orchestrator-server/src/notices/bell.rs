@@ -2,7 +2,8 @@
 //! module's machine token, and the rounds: every few seconds what changed
 //! is sent. A core without the route (no feature `notifications`: 404) is
 //! asked again an hour later; one that does not answer, half a minute
-//! later. Nothing waits for the bell: a failed round only logs.
+//! later. Nothing waits for the bell: a failed round only logs. What the
+//! core refused is sent again an hour later.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -84,7 +85,14 @@ impl Bell for HttpBell {
 
 /// The rounds, every `every` (5 s by default), until the task is dropped.
 pub async fn spawn_notices(store: PgStore, bell: Arc<dyn Bell>, every: Duration) {
+    let mut refused_at = std::time::Instant::now();
     loop {
+        if refused_at.elapsed() >= Duration::from_secs(3600) {
+            refused_at = std::time::Instant::now();
+            if let Err(e) = super::reconcile::retry_refused(&store).await {
+                tracing::warn!(error = %e, "notifications: refused ones not retried");
+            }
+        }
         let pause = match round(&store, &*bell, SystemClock.now()).await {
             Ok(r) if r.missing => {
                 tracing::info!("notifications: the core has none: asked again in an hour");

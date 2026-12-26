@@ -9,15 +9,15 @@ use serde_json::{json, Value};
 use super::runs::flow_link;
 use super::{body, both, clip, fact, key, plain, when, Notice, State};
 
-/// What a schedule is called: a person's by its task, the quality
-/// module's by its own id.
+/// What a schedule is called: by its task, the quality module's said so
+/// (its own id is a fact).
 fn named(flow: &str, core_id: Option<&str>) -> (String, String) {
     match core_id {
-        Some(c) => {
-            let c = clip(&plain(c), 120);
+        Some(_) => {
+            let f = clip(&plain(flow), 120);
             (
-                format!("la programación de calidad «{c}»"),
-                format!("the quality schedule “{c}”"),
+                format!("la programación de calidad de «{f}»"),
+                format!("the quality schedule of “{f}”"),
             )
         }
         None => {
@@ -60,6 +60,7 @@ pub fn skipped(s: &SkippedFires) -> Option<Notice> {
             ),
             200,
         ),
+        s.permission.as_ref(),
     );
     let (mut es, mut en) = (Vec::new(), Vec::new());
     if s.window_fires > 0 {
@@ -128,6 +129,7 @@ pub fn stopped(s: &StoppedSchedule) -> Notice {
             &format!("{} stopped", capital(&en_name)),
             200,
         ),
+        s.permission.as_ref(),
     );
     b["detail"] = both(
         &format!(

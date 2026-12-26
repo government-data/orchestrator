@@ -13,7 +13,11 @@
 //!   ([`schedules::stopped`]).
 //!
 //! The core's flow and every chain are left out: they are the quality
-//! module's cuts, which it notifies itself. Each producer is a pure
+//! module's cuts, which it notifies itself; so are a module's flows' runs.
+//! A notification is seen by whoever may see its flow (quality decision
+//! 0118): the action its flow or folder names (`quality:ViewSources` on
+//! `source/<s>` for quality's process of a source), else whoever sees
+//! flows. One whose run or schedule is gone leaves the bell. Each producer is a pure
 //! function of what the store reads; [`reconcile`] sends only what changed
 //! (by digest, `notifications_sent`), best effort. The texts are the
 //! product's own, in both languages, here: names, counts and codes only,
@@ -28,6 +32,7 @@ pub mod schedules;
 mod tests;
 
 use chrono::{DateTime, Utc};
+use orchestrator_postgres::Permission;
 use serde_json::{json, Value};
 
 pub use bell::{spawn_notices, HttpBell};
@@ -36,7 +41,8 @@ pub use reconcile::{round, Bell, BellError, Round};
 /// The longest key the core takes.
 pub const MAX_KEY: usize = 200;
 
-/// Who sees them: whoever may see flows and runs.
+/// Who sees one of a flow that names no permission: whoever may see flows
+/// and runs.
 pub const AUDIENCE_ACTION: &str = crate::VIEW_FLOWS;
 
 /// The shell's path of the orchestrator's pages.
@@ -129,13 +135,24 @@ pub fn fact(es: &str, en: &str, value: impl ToString) -> Value {
     json!({ "label": both(es, en, 60), "value": clip(&plain(&value.to_string()), 300) })
 }
 
-/// What every body carries; producers add the rest.
+/// Who sees a notification of a flow that asks for `permission`: whoever
+/// holds it; of one that asks for none, whoever sees flows.
 #[must_use]
-pub fn body(state: State, title: Value) -> Value {
+pub fn audience(permission: Option<&Permission>) -> Value {
+    match permission {
+        Some(p) => json!({ "action": p.action, "resource": p.resource }),
+        None => json!({ "action": AUDIENCE_ACTION, "resource": "*" }),
+    }
+}
+
+/// What every body carries; producers add the rest. `permission`: what
+/// its flow asks for ([`audience`]).
+#[must_use]
+pub fn body(state: State, title: Value, permission: Option<&Permission>) -> Value {
     json!({
         "state": state.word(),
         "title": title,
-        "audience": { "action": AUDIENCE_ACTION, "resource": "*" },
+        "audience": audience(permission),
     })
 }
 

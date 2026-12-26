@@ -165,6 +165,7 @@ impl PgStore {
         .bind(&kept)
         .execute(&mut *tx)
         .await?;
+        guard_retired_folders(&mut tx, d, &kept).await?;
         let rows = sqlx::query(
             "SELECT owner_key, id::text AS id FROM flows WHERE owner = $1 AND owner_key = ANY($2)",
         )
@@ -237,6 +238,57 @@ impl PgStore {
     }
 }
 
+/// What a module's retired folder that names no permission is given: the
+/// broadest of the declared folders' (one on every resource, `*` or
+/// `<kind>/*`, first; else the first one's action on every resource of its
+/// kind). None when no declared folder names one.
+#[must_use]
+pub(crate) fn retired_permission(folders: &[DeclaredFolder]) -> Option<Permission> {
+    let named: Vec<&Permission> = folders
+        .iter()
+        .filter_map(|f| f.permission.as_ref())
+        .collect();
+    if let Some(p) = named
+        .iter()
+        .find(|p| p.resource == "*" || p.resource.ends_with("/*"))
+    {
+        return Some((*p).clone());
+    }
+    let p = named.first()?;
+    let resource = match p.resource.split_once('/') {
+        Some((kind, _)) => format!("{kind}/*"),
+        None => "*".to_owned(),
+    };
+    Some(Permission {
+        action: p.action.clone(),
+        resource,
+    })
+}
+
+/// A retired folder kept for its flows' history that names no permission
+/// (declared before permissions were) takes the declaration's broadest
+/// one ([`retired_permission`]), so it is not left to every viewer.
+async fn guard_retired_folders(
+    tx: &mut sqlx::PgConnection,
+    d: &Declared,
+    kept: &[&str],
+) -> Result<(), StoreError> {
+    let Some(p) = retired_permission(&d.folders) else {
+        return Ok(());
+    };
+    sqlx::query(
+        "UPDATE folders SET permission_action = $3, permission_resource = $4
+          WHERE owner = $1 AND owner_key <> ALL($2) AND permission_action IS NULL",
+    )
+    .bind(&d.owner)
+    .bind(kept)
+    .bind(&p.action)
+    .bind(&p.resource)
+    .execute(&mut *tx)
+    .await?;
+    Ok(())
+}
+
 /// Retires `owner`'s flows not in `keys`.
 async fn retire(
     tx: &mut sqlx::PgConnection,
@@ -278,4 +330,42 @@ async fn retire(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(key: &str, resource: Option<&str>) -> DeclaredFolder {
+        DeclaredFolder {
+            key: key.into(),
+            name: key.into(),
+            permission: resource.map(|r| Permission {
+                action: "quality:ViewSources".into(),
+                resource: r.into(),
+            }),
+        }
+    }
+
+    #[test]
+    fn a_retired_folder_takes_the_broadest_declared_permission() {
+        let all = [
+            folder("a", Some("source/a")),
+            folder("platform", Some("source/*")),
+        ];
+        assert_eq!(
+            retired_permission(&all).map(|p| p.resource),
+            Some("source/*".to_owned())
+        );
+        let some = [folder("x", None), folder("a", Some("source/a"))];
+        assert_eq!(
+            retired_permission(&some).map(|p| (p.action, p.resource)),
+            Some(("quality:ViewSources".to_owned(), "source/*".to_owned()))
+        );
+        assert_eq!(retired_permission(&[folder("x", None)]), None);
+        assert_eq!(
+            retired_permission(&[folder("y", Some("thing"))]).map(|p| p.resource),
+            Some("*".to_owned())
+        );
+    }
 }

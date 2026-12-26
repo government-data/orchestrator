@@ -147,7 +147,8 @@ async fn unseen_flow<C: Clock>(s: &PeopleState<C>, sight: &Sight, id: &str) -> O
 }
 
 /// A module's flow is paused and resumed by its module only (quality
-/// decision 0118): a 409.
+/// decision 0118), and the core's flow (retired: the core starts its runs)
+/// by none: a 409.
 async fn set_flow_pause<C: Clock>(
     s: &PeopleState<C>,
     headers: &HeaderMap,
@@ -164,6 +165,13 @@ async fn set_flow_pause<C: Clock>(
     match s.port.store.is_module_flow(id).await {
         Ok(true) => return error(StatusCode::CONFLICT, "its module keeps this flow"),
         Ok(false) => {}
+        Err(e) => return failed(&e),
+    }
+    match s.port.store.core_flow().await {
+        Ok(core) if core.as_deref() == Some(id) => {
+            return error(StatusCode::CONFLICT, "the core keeps this flow");
+        }
+        Ok(_) => {}
         Err(e) => return failed(&e),
     }
     let at = pause.then(|| s.port.clock.now());

@@ -90,7 +90,11 @@
     "resumeSelected": "Resume",
     "clearSelection": "Clear the selection",
     "details": "See the task",
-    "byModule": "The {{owner}} module starts, stops and pauses its runs"
+    "byModule": "The {{owner}} module starts, stops and pauses its runs",
+    "byCore": "The core starts this task's runs",
+    "cannotRun": "Running needs the “orchestrator:RunWorkflow” permission",
+    "cannotPause": "Pausing needs the “orchestrator:ManageFlows” permission",
+    "cannotCancel": "Cancelling needs the “orchestrator:RunWorkflow” permission"
   },
   "pager": {
     "label": "Pages",

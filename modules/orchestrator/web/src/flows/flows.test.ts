@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import type { Flow, RunState } from "../api";
 import {
   engineLabel,
+  flowMay,
   flowStatus,
   formatSeconds,
   matchesStatus,
   parseStatus,
   searchFlows,
   versionText,
+  whyNot,
 } from "./flows";
 
 const flow = (over: Partial<Flow>): Flow => ({
@@ -102,5 +104,23 @@ describe("the flows list", () => {
     expect(versionText(deployed("v3", "a".repeat(64)))).toBe("v3");
     expect(versionText(deployed(null, "abcdef0123456789"))).toBe("abcdef012345");
     expect(versionText(flow({}))).toBeNull();
+  });
+});
+
+describe("what a person may do with a flow", () => {
+  it("follows the server, else what the flow allows", () => {
+    const none = { run: false, cancel: false, pause: false };
+    expect(flowMay(flow({ may: none }))).toEqual(none);
+    expect(flowMay(flow({ enabled: true }))).toEqual({ run: true, cancel: true, pause: true });
+    expect(flowMay(flow({ enabled: true, core: true }))).toEqual({ run: false, cancel: true, pause: false });
+    expect(flowMay(flow({ enabled: true, owner: "quality" }))).toEqual(none);
+  });
+  it("says why an action is not offered", () => {
+    const none = { run: false, cancel: false, pause: false };
+    expect(whyNot(flow({ owner: "quality", may: none }), "run")).toEqual({ key: "byModule", owner: "quality" });
+    expect(whyNot(flow({ core: true, enabled: true, may: none }), "pause")).toEqual({ key: "byCore" });
+    expect(whyNot(flow({ enabled: true, may: none }), "run")).toEqual({ key: "cannotRun" });
+    expect(whyNot(flow({ enabled: true, may: none }), "pause")).toEqual({ key: "cannotPause" });
+    expect(whyNot(flow({ enabled: true, may: { ...none, run: true } }), "run")).toBeNull();
   });
 });

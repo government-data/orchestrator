@@ -454,3 +454,121 @@ async fn a_guarded_process_is_seen_only_by_whoever_holds_its_permission() {
     let (_, folders) = get(&app, "/api/v1/folders").await;
     assert_eq!(names(&folders, "folders"), ["Calidad · abierta"]);
 }
+
+/// What a page may offer (`may`): a person's flow by the person's
+/// actions; a module's flow and the core's never run nor paused by hand.
+#[tokio::test]
+async fn a_flow_says_what_the_person_may_do_with_it() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    let (sales, _) = guarded(&h, &c).await;
+    let mine = h.flow("mine").await;
+    let core_flow = h.flow("chains").await;
+    h.store.set_core_flow(&core_flow.id).await.unwrap();
+    let (app, person) = people_app(&h);
+    person.holds(&[VIEW_FLOWS]);
+    person.allows_on("quality:ViewSources", &["source/*"], false);
+    let may = |flow: &Value| flow["may"].clone();
+    let (_, flow) = get(&app, &format!("/api/v1/flows/{}", mine.id)).await;
+    assert_eq!(
+        may(&flow),
+        json!({"run": false, "cancel": false, "pause": false})
+    );
+    person.holds(&[VIEW_FLOWS, RUN_WORKFLOW, MANAGE_FLOWS]);
+    let (_, flow) = get(&app, &format!("/api/v1/flows/{}", mine.id)).await;
+    assert_eq!(
+        (may(&flow), flow["core"].clone()),
+        (
+            json!({"run": true, "cancel": true, "pause": true}),
+            json!(false)
+        )
+    );
+    let (_, flow) = get(&app, &format!("/api/v1/flows/{sales}")).await;
+    assert_eq!(
+        may(&flow),
+        json!({"run": false, "cancel": false, "pause": false})
+    );
+    let (_, list) = get(&app, "/api/v1/flows").await;
+    let core_row = list["flows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == core_flow.id.as_str())
+        .unwrap()
+        .clone();
+    assert_eq!(
+        (may(&core_row), core_row["core"].clone()),
+        (
+            json!({"run": false, "cancel": true, "pause": false}),
+            json!(true)
+        )
+    );
+    let (status, _) = call(
+        &app,
+        Method::PUT,
+        &format!("/api/v1/flows/{}/pause", core_flow.id),
+        true,
+        json!({}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "the core keeps its flow");
+}
+
+/// A folder no longer declared but kept for its flows' runs, which named no
+/// permission, takes the declaration's broadest one (every source).
+#[tokio::test]
+async fn a_retired_folder_without_permission_takes_the_broadest() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    guarded(&h, &c).await;
+    let (status, started) = send(
+        &c,
+        Method::POST,
+        "/internal/chains",
+        &chain("j-3", "open:x", json!({"kind": "cut"})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    let view = |resource: &str| json!({"action": "quality:ViewSources", "resource": resource});
+    let body = json!({
+        "owner": "quality", "engine": "fake-engine", "line": "-", "timeout_secs": 3600,
+        "folders": [
+            {"key": "source:erp", "name": "Calidad · erp", "permission": view("source/erp")},
+            {"key": "platform", "name": "Calidad · plataforma", "permission": view("source/*")},
+        ],
+        "flows": [
+            {"key": "dataset:sales", "folder": "source:erp", "name": "sales"},
+            {"key": "platform:install", "folder": "platform", "name": "instalación de gold"},
+        ],
+    });
+    let (status, done) = send(&c, Method::PUT, "/internal/module-flows", &body).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    let folders = h.store.folders().await.unwrap();
+    let open = folders
+        .iter()
+        .find(|f| f.name == "Calidad · abierta")
+        .expect("kept for its flow's run");
+    let guard = h
+        .store
+        .guards()
+        .await
+        .unwrap()
+        .into_iter()
+        .find_map(|g| match g {
+            orchestrator_postgres::Guard::Folder { id, permission } if id == open.id => {
+                Some(permission)
+            }
+            _ => None,
+        });
+    assert_eq!(
+        guard.map(|p| (p.action, p.resource)),
+        Some(("quality:ViewSources".to_owned(), "source/*".to_owned()))
+    );
+    let (app, person) = people_app(&h);
+    person.holds(&[VIEW_FLOWS]);
+    person.allows_on("quality:ViewSources", &["source/erp"], false);
+    let (_, folders) = get(&app, "/api/v1/folders").await;
+    assert_eq!(names(&folders, "folders"), ["Calidad · erp"]);
+}
