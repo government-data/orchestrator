@@ -7,6 +7,11 @@
 //! | Call | Answers |
 //! | --- | --- |
 //! | `PUT /internal/module-flows` `{"owner", "engine", "line", "timeout_secs", "folders": [{"key", "name", "permission"?}], "flows": [{"key", "folder", "name", "description"?, "waits_for"?: [key], "permission"?}]}` | `200 {"flows": {key: id}, "made", "changed", "retired", "deleted", "kept_open"}`; `409` a name is a person's folder's or taken twice; `422` not valid |
+//! | `POST /internal/module-flows/forget` `{"owner", "folders": [key]}` | `200 {"forgotten": [key], "kept_open": [key], "declared": [key]}`: each folder no flow of which is declared (enabled) nor open is deleted with its flows, their runs and logs; `422` not valid |
+//!
+//! A declaration never deletes history: a folder no longer declared keeps
+//! its retired flows. Its module forgets it once a person deleted what it
+//! stood for (a source, confirmed and audited by the module).
 //!
 //! Every flow is of kind `chain`, may overlap (the engine's pools bound
 //! it) and continues an interrupted run, as the core's flow does. People
@@ -78,6 +83,14 @@ pub struct ModuleFlowsAsked {
     pub timeout_secs: u32,
     pub folders: Vec<FolderAsked>,
     pub flows: Vec<FlowAsked>,
+}
+
+/// The folders a module deleted for good.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ForgetAsked {
+    owner: String,
+    folders: Vec<String>,
 }
 
 fn is_owner(owner: &str) -> bool {
@@ -226,6 +239,48 @@ pub(crate) async fn declare<C: Clock>(
         "retired": done.retired,
         "deleted": done.deleted,
         "kept_open": done.kept_open,
+    });
+    Ok((StatusCode::OK, Json(body)).into_response())
+}
+
+pub(crate) async fn forget<C: Clock>(
+    State(s): State<Arc<PortState<C>>>,
+    Caller(..): Caller,
+    Json(asked): Json<ForgetAsked>,
+) -> Result<Response, ApiError> {
+    let checked = if !is_owner(&asked.owner) {
+        Err("owner: [a-z0-9-], 1 to 64 bytes".to_string())
+    } else if asked.folders.len() > MAX_FOLDERS {
+        Err(format!("at most {MAX_FOLDERS} folders"))
+    } else {
+        asked
+            .folders
+            .iter()
+            .try_for_each(|k| text("folders", k, 200))
+    };
+    if let Err(why) = checked {
+        let body = Json(json!({ "error": why }));
+        return Ok((StatusCode::UNPROCESSABLE_ENTITY, body).into_response());
+    }
+    let done = s
+        .port
+        .store
+        .forget_module_folders(&asked.owner, &asked.folders)
+        .await
+        .map_err(PortError::from)?;
+    if done.flows > 0 {
+        tracing::info!(
+            owner = %asked.owner,
+            folders = ?done.forgotten,
+            flows = done.flows,
+            runs = done.runs,
+            "a module's folders were forgotten, with their flows' history"
+        );
+    }
+    let body = json!({
+        "forgotten": done.forgotten,
+        "kept_open": done.kept_open,
+        "declared": done.declared,
     });
     Ok((StatusCode::OK, Json(body)).into_response())
 }

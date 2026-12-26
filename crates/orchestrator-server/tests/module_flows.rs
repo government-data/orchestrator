@@ -274,6 +274,92 @@ async fn a_modules_flows_are_retired_kept_while_open_and_made_again() {
 }
 
 #[tokio::test]
+async fn a_forgotten_folder_goes_with_its_history_once_nothing_is_open_or_declared() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    declared_with_a_chain(&h, &c).await;
+    let forget = |keys: &[&str]| json!({"owner": "quality", "folders": keys});
+
+    // Still declared (its chain finished): never deleted.
+    sqlx::query("UPDATE runs SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chains SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    let (status, done) = send(
+        &c,
+        Method::POST,
+        "/internal/module-flows/forget",
+        &forget(&["source:erp"]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(done["declared"], json!(["source:erp"]), "{done}");
+
+    // The source deleted: not declared, a chain still open → kept.
+    let labels = json!({"dataset": "clients", "cut": "2026-11-26", "kind": "cut"});
+    let (status, started) = send(
+        &c,
+        Method::POST,
+        "/internal/chains",
+        &chain("j-open", "dataset:clients", labels),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{started}");
+    let gone = json!({"owner": "quality", "engine": "fake-engine", "line": "-",
+                      "timeout_secs": 3600, "folders": [], "flows": []});
+    send(&c, Method::PUT, "/internal/module-flows", &gone).await;
+    let (_, done) = send(
+        &c,
+        Method::POST,
+        "/internal/module-flows/forget",
+        &forget(&["source:erp"]),
+    )
+    .await;
+    assert_eq!(done["kept_open"], json!(["source:erp"]), "{done}");
+
+    // Finished: the folder goes with its flows and runs; a key never
+    // there is forgotten too.
+    sqlx::query("UPDATE runs SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    sqlx::query("UPDATE chains SET state = 'succeeded', finished_at = now()")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    send(&c, Method::PUT, "/internal/module-flows", &gone).await;
+    let (_, done) = send(
+        &c,
+        Method::POST,
+        "/internal/module-flows/forget",
+        &forget(&["source:erp", "source:never"]),
+    )
+    .await;
+    assert_eq!(
+        done["forgotten"],
+        json!(["source:erp", "source:never"]),
+        "{done}"
+    );
+    assert!(h.store.folders().await.unwrap().is_empty());
+    assert_eq!(h.store.runs_page(&filter(None)).await.unwrap().total, 0);
+
+    // Another owner's or a bad body: refused.
+    let (status, _) = send(
+        &c,
+        Method::POST,
+        "/internal/module-flows/forget",
+        &json!({"owner": "Quality!", "folders": ["x"]}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn a_declaration_taking_a_persons_folder_name_is_refused() {
     let h = harness().await;
     h.store.create_folder("Calidad · erp").await.unwrap();
