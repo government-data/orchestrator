@@ -322,6 +322,17 @@ async fn notes_are_summed_per_day_and_stops_last_while_disabled() {
         .unwrap();
     let told = store.notices_told().await.unwrap();
     assert_eq!((told.len(), told[0].digest.as_str()), (1, "d2"));
+    store
+        .notice_told("orchestrator:b", "refused:d3", false)
+        .await
+        .unwrap();
+    assert_eq!(
+        store
+            .notices_forget_digest_prefix("refused:")
+            .await
+            .unwrap(),
+        1
+    );
     store.notice_forget("orchestrator:a").await.unwrap();
     store
         .notices_prune(Utc::now() + Duration::days(1))

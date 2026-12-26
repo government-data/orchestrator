@@ -408,6 +408,15 @@ impl PgStore {
         Ok(())
     }
 
+    /// Forgets every told key whose digest starts with `prefix`.
+    pub async fn notices_forget_digest_prefix(&self, prefix: &str) -> Result<u64, StoreError> {
+        let done = sqlx::query("DELETE FROM notifications_sent WHERE starts_with(digest, $1)")
+            .bind(prefix)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
+    }
+
     /// Forgets `key` (removed from the bell).
     pub async fn notice_forget(&self, key: &str) -> Result<(), StoreError> {
         sqlx::query("DELETE FROM notifications_sent WHERE key = $1")

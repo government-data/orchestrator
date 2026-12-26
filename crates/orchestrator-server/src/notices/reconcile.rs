@@ -22,6 +22,16 @@ use super::{digest, runs, schedules, Notice};
 /// notification 3 days.
 pub const LOOK_BACK_DAYS: i64 = 3;
 
+/// How a body the core refused is kept told (`refused:<digest>`): not sent
+/// again until it changes, or until the hourly [`retry_refused`] (the core
+/// may have been updated to take it).
+pub const REFUSED: &str = "refused:";
+
+/// Forgets the refused bodies, so the next round sends them again.
+pub async fn retry_refused(store: &PgStore) -> Result<u64, StoreError> {
+    store.notices_forget_digest_prefix(REFUSED).await
+}
+
 /// What the core answered.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BellError {
@@ -174,7 +184,10 @@ pub async fn round(
     let mut done = Round::default();
     for n in &wanted {
         let d = digest(&n.body);
-        if told.get(&n.key).is_some_and(|(t, _)| *t == d) {
+        if told
+            .get(&n.key)
+            .is_some_and(|(t, _)| *t == d || t.strip_prefix(REFUSED) == Some(d.as_str()))
+        {
             continue;
         }
         match bell.put(&n.key, &n.body).await {
@@ -194,7 +207,9 @@ pub async fn round(
                 if let Err(e) = bell.remove(&n.key).await {
                     tracing::warn!(key = n.key, error = ?e, "the refused notification was not removed");
                 }
-                store.notice_told(&n.key, &d, n.removable).await?;
+                store
+                    .notice_told(&n.key, &format!("{REFUSED}{d}"), n.removable)
+                    .await?;
                 done.failed += 1;
             }
             Err(BellError::Down(why)) => {
