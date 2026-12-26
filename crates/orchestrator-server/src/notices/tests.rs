@@ -240,7 +240,7 @@ fn fires_not_run_are_counted_per_day() {
     valid(&core);
     assert_eq!(
         core.body["title"]["en"],
-        "The quality schedule “cut-asesores”: 1 fire not run"
+        "The quality schedule of “daily load”: 1 fire not run"
     );
     assert!(skipped(&skips(0, 0, None)).is_none());
 }
