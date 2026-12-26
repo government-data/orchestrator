@@ -25,6 +25,7 @@ mod runs;
 mod schedules;
 mod stats;
 mod store;
+mod strays;
 mod variables;
 mod views;
 mod windows;
@@ -50,6 +51,7 @@ pub use schedules::{NewSchedule, Schedule};
 pub use stats::{EndedRun, QueueStat};
 pub(crate) use store::corrupt;
 pub use store::{PgStore, StoreError};
+pub use strays::{Stray, StrayClaim};
 pub use variables::{SecretInfo, Variable, VariableValue};
 pub use views::{RunFilter, RunLogLine, RunPage, RunView};
 

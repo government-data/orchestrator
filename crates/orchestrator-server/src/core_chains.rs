@@ -175,6 +175,11 @@ pub fn chains_router<C: Clock + Clone>(state: Arc<PortState<C>>) -> Router {
             "/internal/module-flows",
             axum::routing::put(crate::module_flows::declare::<C>),
         )
+        .route(
+            "/internal/module-flows/strays",
+            axum::routing::get(crate::module_strays::list::<C>)
+                .post(crate::module_strays::adopt::<C>),
+        )
         .with_state(state)
 }
 
