@@ -3,6 +3,7 @@ import { createResource, createSignal, For, onCleanup, Show, type JSX } from "so
 import { api, type Run } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { RunLog } from "./RunLog";
 import { durationText, isOpen, runSeconds } from "./runs";
 import { StateBadge } from "./StateBadge";
@@ -76,18 +77,23 @@ export const RunDetail = () => {
   }, 3_000);
   onCleanup(() => clearInterval(timer));
 
+  // Asked in the confirmation dialog, which sends the cancel and says
+  // there why it was refused.
   const cancel = async () => {
-    if (!confirm(t("run.cancelConfirm"))) return;
     setCancelling(true);
-    try {
-      await api.cancel(params.id);
-      setCancelError(undefined);
-      await refetch();
-    } catch (e) {
-      setCancelError(e);
-    } finally {
-      setCancelling(false);
-    }
+    const ok = await confirmAction({
+      title: t("run.cancelConfirm"),
+      message: t("run.cancelBody"),
+      details: [t("run.cancelDetail")],
+      confirmLabel: t("run.cancelConfirm"),
+      cancelLabel: t("run.cancelKeep"),
+      pendingLabel: t("run.cancelling"),
+      run: () => api.cancel(params.id),
+    });
+    setCancelling(false);
+    if (!ok) return;
+    setCancelError(undefined);
+    await refetch();
   };
 
   return (
