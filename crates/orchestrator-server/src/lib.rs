@@ -21,6 +21,7 @@ mod inventory;
 mod machines;
 mod metrics;
 mod module_flows;
+mod module_strays;
 mod modules;
 pub mod notices;
 mod outbox;
