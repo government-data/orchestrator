@@ -7,7 +7,7 @@
 //! | Call                          | Does                                       |
 //! | ----------------------------- | ------------------------------------------ |
 //! | `GET /api/v1/runs`            | a page of runs, newest first, with filters (`label=name:value` among them) |
-//! | `GET /api/v1/runs/{id}`       | one run                                    |
+//! | `GET /api/v1/runs/{id}`       | one run, with `may` (what the person may do with it) |
 //! | `GET /api/v1/runs/{id}/logs`  | a run's log lines after `after`, in order  |
 
 use std::sync::Arc;
@@ -27,7 +27,7 @@ use serde_json::{json, Value};
 use crate::people_http::{error, failed, Shared};
 use crate::people_sight::{allow_seeing, Sight};
 use crate::people_views::{not_found, one};
-use crate::{Clock, PeopleState, VIEW_FLOWS};
+use crate::{Clock, PeopleState, RUN_WORKFLOW, VIEW_FLOWS};
 
 /// Runs on a page by default, and at most.
 const PAGE: u32 = 50;
@@ -148,11 +148,22 @@ async fn run<C: Clock>(
     };
     one(s.port.store.run_view(&id).await, "run", |run| {
         if sight.flow(&run.flow_id, &run.folder_id) {
-            Json(run_json(&run)).into_response()
+            let mut body = run_json(&run);
+            may_json(&mut body, &sight);
+            Json(body).into_response()
         } else {
             not_found("run")
         }
     })
+}
+
+/// What the person may do with one run, so its page offers only that:
+/// `may.cancel` (`orchestrator:RunWorkflow`, not a module's run: its
+/// module starts and stops those), as the cancel call decides (403/409
+/// otherwise) and as a flow's `may.cancel`.
+fn may_json(run: &mut Value, sight: &Sight) {
+    let module = run["owner"].is_string();
+    run["may"] = json!({ "cancel": !module && sight.holds(RUN_WORKFLOW) });
 }
 
 /// Why the run `id` is not shown to whoever sees `sight`, if it is not:

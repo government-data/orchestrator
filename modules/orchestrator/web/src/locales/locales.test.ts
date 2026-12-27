@@ -24,10 +24,23 @@ describe("the texts", () => {
 
   it("give a count before a noun its singular and plural forms", () => {
     const es_ =
-      /\{\{\s*\w+\s*\}\}\s+(tasks|ejecuciones|programaciones|carpetas|intentos|registros|líneas|días|horas|minutos|segundos|eventos|avisos)\b/;
+      /\{\{\s*\w+\s*\}\}\s+(tareas|ejecuciones|programaciones|carpetas|intentos|registros|líneas|días|horas|minutos|segundos|eventos|avisos)\b/;
     const en_ =
       /\{\{\s*\w+\s*\}\}\s+(tasks|runs|schedules|folders|attempts|records|lines|days|hours|minutes|seconds|events|notices)\b/;
     expect(bareCounts(es as Tree, es_)).toEqual([]);
     expect(bareCounts(en as Tree, en_)).toEqual([]);
+  });
+
+  it("say Spanish in Spanish: no English word, no tú or usted", () => {
+    // Permission names («orchestrator:RunWorkflow») and placeholders are
+    // left out: they are written as the platform names them.
+    const english =
+      /(?<!\p{L})(task|tasks|flow|flows|run|runs|runner|runners|schedule|schedules|cancel|pause|resume|deploy|core|orchestrator|the|and|of)(?!\p{L})/iu;
+    const tone = /(?<!\p{L})(tú|tu|tus|usted|ustedes|te|ti|puedes|debes|quieres)(?!\p{L})/iu;
+    const words = (v: string) => v.replace(/«[^»]*»/g, "").replace(/\{\{[^}]*\}\}/g, "");
+    const offending = (re: RegExp) =>
+      flatKeys(es).filter((k) => re.test(words(String(k.split(".").reduce<unknown>((t, p) => (t as Tree)[p], es)))));
+    expect(offending(english)).toEqual([]);
+    expect(offending(tone)).toEqual([]);
   });
 });
