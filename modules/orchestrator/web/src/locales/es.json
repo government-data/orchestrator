@@ -139,7 +139,7 @@
     "title": "Ejecución",
     "subtitle": "Una ejecución y su registro.",
     "cancel": "Cancelar",
-    "cancelConfirm": "¿Cancelar esta ejecución?",
+    "cancelConfirm": "Cancelar la ejecución",
     "cancelAsked": "Cancelando: se pidió al ejecutor que la detenga.",
     "startedAt": "Inicio",
     "finishedAt": "Fin",
@@ -167,7 +167,11 @@
       "source": "Fuente",
       "kind": "Clase"
     },
-    "labelHelp": "Ver las ejecuciones con esta etiqueta"
+    "labelHelp": "Ver las ejecuciones con esta etiqueta",
+    "cancelBody": "Se pide al motor que detenga esta ejecución; los pasos que ya terminaron no se deshacen.",
+    "cancelDetail": "Su estado pasa a cancelada cuando el motor lo confirma; volver a correr la tarea empieza una ejecución nueva.",
+    "cancelKeep": "Seguir ejecutando",
+    "cancelling": "Cancelando…"
   },
   "flow": {
     "run": "Ejecutar",
@@ -226,5 +230,10 @@
     "ownedBy": "Gestionado por el módulo {{owner}}: el módulo inicia, detiene y pausa sus ejecuciones; no se manejan a mano.",
     "waitsFor": "Espera a",
     "waitsForHelp": "Su corte del día espera al de estos tasks"
+  },
+  "confirm": {
+    "cancel": "Cancelar",
+    "working": "En curso…",
+    "type": "Escribir {{name}} para confirmar"
   }
 }

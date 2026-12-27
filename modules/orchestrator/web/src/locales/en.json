@@ -139,7 +139,7 @@
     "title": "Run",
     "subtitle": "A run and its log.",
     "cancel": "Cancel",
-    "cancelConfirm": "Cancel this run?",
+    "cancelConfirm": "Cancel the run",
     "cancelAsked": "Cancelling: the runner was asked to stop it.",
     "startedAt": "Started",
     "finishedAt": "Finished",
@@ -167,7 +167,11 @@
       "source": "Source",
       "kind": "Kind"
     },
-    "labelHelp": "Show the runs with this label"
+    "labelHelp": "Show the runs with this label",
+    "cancelBody": "The engine is asked to stop this run; steps already finished are not undone.",
+    "cancelDetail": "Its state becomes cancelled once the engine confirms it; running the task again starts a new run.",
+    "cancelKeep": "Keep running",
+    "cancelling": "Cancelling…"
   },
   "flow": {
     "run": "Run",
@@ -226,5 +230,10 @@
     "ownedBy": "Kept by the {{owner}} module: the module starts, stops and pauses its runs; they are not handled by hand.",
     "waitsFor": "Waits for",
     "waitsForHelp": "Its cut of the day waits for these tasks' cuts"
+  },
+  "confirm": {
+    "cancel": "Cancel",
+    "working": "Working…",
+    "type": "Type {{name}} to confirm"
   }
 }
