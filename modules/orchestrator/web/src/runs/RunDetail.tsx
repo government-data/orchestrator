@@ -5,7 +5,7 @@ import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
 import { confirmAction } from "../shell/Confirm";
 import { RunLog } from "./RunLog";
-import { durationText, isOpen, runSeconds } from "./runs";
+import { durationText, isOpen, runCancel, runSeconds } from "./runs";
 import { StateBadge } from "./StateBadge";
 
 const fact = (label: string, value: () => JSX.Element) => (
@@ -102,10 +102,25 @@ export const RunDetail = () => {
       subtitle={t("run.subtitle")}
       back={run.latest && { href: `/flows/${run.latest.flow_id}`, label: t("run.flow") }}
       actions={
-        <Show when={run.latest && isOpen(run.latest.state) && !run.latest.cancel_requested && !run.latest.owner}>
-          <button type="button" class="btn btn--danger btn--sm" disabled={cancelling()} onClick={() => void cancel()}>
-            {t("run.cancel")}
-          </button>
+        <Show when={run.latest && runCancel(run.latest)} keyed>
+          {(offer) => (
+            <Show when={offer !== "hidden"}>
+              <button
+                type="button"
+                class="btn btn--danger btn--sm"
+                disabled={cancelling() || offer === "refused"}
+                title={offer === "refused" ? t("flows.cannotCancel") : t("run.cancelConfirm")}
+                onClick={() => void cancel()}
+              >
+                {t("run.cancel")}
+              </button>
+              <Show when={offer === "refused"}>
+                <span class="muted" style={{ "font-size": "12px", "align-self": "center" }}>
+                  {t("flows.cannotCancel")}
+                </span>
+              </Show>
+            </Show>
+          )}
         </Show>
       }
     >

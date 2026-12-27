@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, Show } from "
 import { api, type Flow } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { Icon, type IconName } from "../shell/icons";
 import { EngineChip, ListIcon, RunCircles, Track } from "./FlowParts";
 import {
@@ -238,7 +239,20 @@ export const Flows = () => {
                   onRun={() => void act(`run:${flow.id}`, () => api.runNow(flow.id))}
                   onCancel={() => {
                     const run = flow.summary?.last_run?.id;
-                    if (run) void act(`cancel:${flow.id}`, () => api.cancel(run));
+                    // Asked in the confirmation dialog, which sends the
+                    // cancel and says there why it was refused.
+                    if (run)
+                      void act(`cancel:${flow.id}`, () =>
+                        confirmAction({
+                          title: t("run.cancelConfirm"),
+                          message: t("flows.cancelBody", { name: flow.name }),
+                          details: [t("run.cancelDetail")],
+                          confirmLabel: t("run.cancelConfirm"),
+                          cancelLabel: t("run.cancelKeep"),
+                          pendingLabel: t("run.cancelling"),
+                          run: () => api.cancel(run),
+                        }),
+                      );
                   }}
                   onPause={() =>
                     void act(`pause:${flow.id}`, () => api.pauseFlow(flow.id, !flow.paused_at))

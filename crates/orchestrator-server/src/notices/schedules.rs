@@ -80,7 +80,7 @@ pub fn skipped(s: &SkippedFires) -> Option<Notice> {
     }
     if s.missed_fires > 0 {
         es.push(format!(
-            "{} no se ejecutaron por la regla de disparos perdidos: el orquestador, el task o su motor estuvieron detenidos a su hora.",
+            "{} no se ejecutaron por la regla de disparos perdidos: el orquestador, la tarea o su motor estuvieron detenidos a su hora.",
             s.missed_fires
         ));
         en.push(format!(
@@ -91,7 +91,7 @@ pub fn skipped(s: &SkippedFires) -> Option<Notice> {
     b["detail"] = both(&es.join("\n"), &en.join("\n"), 2000);
     b["link"] = json!(flow_link(&s.flow_id));
     let mut facts = vec![
-        fact("Task", "Task", &s.flow_name),
+        fact("Tarea", "Task", &s.flow_name),
         fact("Día (UTC)", "Day (UTC)", s.day),
     ];
     if let Some(c) = &s.core_id {
@@ -142,7 +142,7 @@ pub fn stopped(s: &StoppedSchedule) -> Notice {
     );
     b["link"] = json!(flow_link(&s.flow_id));
     b["facts"] = json!([
-        fact("Task", "Task", &s.flow_name),
+        fact("Tarea", "Task", &s.flow_name),
         fact("Detenida", "Stopped", when(s.noted_at)),
         fact("Motivo", "Reason", &s.detail),
     ]);

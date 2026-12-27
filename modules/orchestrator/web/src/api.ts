@@ -173,6 +173,9 @@ export interface Run {
   labels?: Record<string, string>;
   /** The module that keeps its flow, which starts and stops its runs. */
   owner?: string | null;
+  /** What the person may do with it (one run's page only; absent from a
+   * page of runs and from an older server). */
+  may?: { cancel: boolean };
 }
 
 export interface RunFilter {

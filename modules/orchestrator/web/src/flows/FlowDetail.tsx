@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, Show } from "
 import { api, type Flow } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { Icon } from "../shell/icons";
 import { RunFacts } from "../runs/RunDetail";
 import { RunLog } from "../runs/RunLog";
@@ -76,9 +77,21 @@ export const FlowDetail = () => {
       setAsking(false);
       setQuery({ run: id, state: undefined }, { replace: true });
     });
-  const stop = () =>
+  // Asked in the confirmation dialog, which sends the cancels and says
+  // there why one was refused.
+  const stop = (name: string) =>
     act("stop", async () => {
-      await Promise.all(open().map((r) => api.cancel(r.id)));
+      const ids = open().map((r) => r.id);
+      if (ids.length === 0) return;
+      await confirmAction({
+        title: t("flow.stopConfirm", { count: ids.length }),
+        message: t("flow.stopBody", { count: ids.length, name }),
+        details: [t("run.cancelDetail")],
+        confirmLabel: t("flow.stopConfirm", { count: ids.length }),
+        cancelLabel: t("run.cancelKeep"),
+        pendingLabel: t("run.cancelling"),
+        run: () => Promise.all(ids.map((id) => api.cancel(id))),
+      });
     });
   const togglePause = (f: Flow) => act("pause", () => api.pauseFlow(f.id, !f.paused_at));
 
@@ -122,7 +135,7 @@ export const FlowDetail = () => {
                   why(f(), "cancel") ??
                   (open().length === 0 ? t("flows.nothingToCancel") : t("flow.stopHelp", { count: open().length }))
                 }
-                onClick={() => void stop()}
+                onClick={() => void stop(f().name)}
               >
                 <Icon name="stop" /> {t("flow.stop")}
               </button>

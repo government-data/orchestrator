@@ -168,7 +168,7 @@ fn interruption(code: &str) -> (String, String) {
 /// What the run's page shows first, at most 12.
 fn facts(r: &NoticeRun) -> Vec<Value> {
     let mut out = vec![
-        fact("Task", "Task", &r.flow_name),
+        fact("Tarea", "Task", &r.flow_name),
         fact("Carpeta", "Folder", &r.folder_name),
         fact("Motor", "Engine", &r.engine),
     ];
@@ -265,7 +265,7 @@ pub fn schedule(f: &ScheduleFailures) -> Option<Notice> {
         }
     };
     let mut facts = vec![
-        fact("Task", "Task", &r.flow_name),
+        fact("Tarea", "Task", &r.flow_name),
         fact("Carpeta", "Folder", &r.folder_name),
         fact("Fallidas seguidas", "Failed in a row", n),
         fact("Última fallida", "Last failed", failed_at),

@@ -4,6 +4,18 @@ import { formatSeconds } from "../flows/flows";
 /** States still open: their screens follow them. */
 export const isOpen = (state: RunState) => state === "queued" || state === "running";
 
+/**
+ * Whether a run's page offers Cancel: `hidden` when there is nothing to
+ * cancel (ended, already asked) or its module keeps it; `refused` (shown
+ * disabled, with the reason) when the person lacks the permission, as the
+ * server's `may.cancel` says; else `offered`. An older server without
+ * `may` offers it and refuses the call itself.
+ */
+export function runCancel(run: Run): "hidden" | "refused" | "offered" {
+  if (!isOpen(run.state) || run.cancel_requested || run.owner) return "hidden";
+  return run.may?.cancel === false ? "refused" : "offered";
+}
+
 /** The badge a state is shown with (always with its text), in the
  * previous orchestrator web's colours: open ones in the accent, a stop
  * asked for or a time limit as a warning, a failure or a lost run as a

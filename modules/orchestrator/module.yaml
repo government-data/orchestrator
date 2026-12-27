@@ -117,20 +117,20 @@ permissions:
     - name: orchestrator:ImportFlows
       description:
         en: Import the tasks already on a cluster
-        es: Importar los tasks que ya están en un clúster
+        es: Importar las tareas que ya están en un clúster
     - name: orchestrator:ViewFlows
       description:
         en: See tasks, folders, runs and their logs
-        es: Ver los tasks, las carpetas, las ejecuciones y sus registros
+        es: Ver las tareas, las carpetas, las ejecuciones y sus registros
     - name: orchestrator:RunWorkflow
       description:
         en: Run a task now and cancel a run
-        es: Ejecutar un task ahora y cancelar una ejecución
+        es: Ejecutar una tarea ahora y cancelar una ejecución
     - name: orchestrator:ManageFlows
       description:
         en: Edit, pause and resume tasks and engines
-        es: Editar, pausar y reanudar tasks y motores
+        es: Editar, pausar y reanudar tareas y motores
     - name: orchestrator:ManageSchedules
       description:
         en: Create, enable, disable and delete a task's schedules
-        es: Crear, activar, desactivar y eliminar las programaciones de un task
+        es: Crear, activar, desactivar y eliminar las programaciones de una tarea

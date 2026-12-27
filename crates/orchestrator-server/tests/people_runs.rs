@@ -8,7 +8,7 @@ mod common;
 use axum::http::{Method, StatusCode};
 use common::harness;
 use common::people::{call, people_app, refused_each_way};
-use orchestrator_server::{IMPORT_FLOWS, VIEW_FLOWS};
+use orchestrator_server::{IMPORT_FLOWS, RUN_WORKFLOW, VIEW_FLOWS};
 use serde_json::{json, Value};
 
 const NO_ID: &str = "00000000-0000-0000-0000-000000000000";
@@ -94,6 +94,19 @@ async fn a_person_with_view_flows_reads_runs_and_their_logs() {
         (status, run["flow_id"].as_str()),
         (StatusCode::OK, Some(weekly.id.as_str()))
     );
+    assert_eq!(
+        run["may"],
+        json!({"cancel": false}),
+        "no RunWorkflow: no cancel"
+    );
+    core.holds(&[VIEW_FLOWS, RUN_WORKFLOW]);
+    let (_, run) = get(format!("/api/v1/runs/{second}")).await;
+    assert_eq!(
+        run["may"],
+        json!({"cancel": true}),
+        "RunWorkflow: cancel offered"
+    );
+    core.holds(&[VIEW_FLOWS]);
     let (status, _) = get(format!("/api/v1/runs/{NO_ID}")).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 
