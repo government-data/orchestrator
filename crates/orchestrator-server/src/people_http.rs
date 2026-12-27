@@ -57,8 +57,33 @@ pub fn people_router<C: Clock + Clone>(state: Arc<PeopleState<C>>) -> Router {
         .merge(crate::people_schedules::routes(state))
 }
 
+/// A refusal of the people's API: `{"error": code, "message": why}`, the
+/// code the status's own ([`status_code`]); the web says a code it knows in
+/// the person's language, else the message.
 pub(crate) fn error(status: StatusCode, why: &str) -> Response {
-    (status, Json(json!({ "error": why }))).into_response()
+    refuse(status, status_code(status), why)
+}
+
+/// A refusal with a code of its own (`run_ended`, `module_task`…), which
+/// the web says in the person's language, and its words in English.
+pub(crate) fn refuse(status: StatusCode, code: &str, why: &str) -> Response {
+    (status, Json(json!({ "error": code, "message": why }))).into_response()
+}
+
+/// The code of a refusal that has none of its own, by its status.
+pub(crate) fn status_code(status: StatusCode) -> &'static str {
+    match status.as_u16() {
+        400 => "bad_request",
+        401 => "not_signed_in",
+        403 => "not_allowed",
+        404 => "not_found",
+        409 => "conflict",
+        422 => "invalid",
+        425 => "too_early",
+        503 => "unavailable",
+        500..=599 => "internal",
+        _ => "refused",
+    }
 }
 
 pub(crate) fn failed(e: &StoreError) -> Response {

@@ -20,7 +20,7 @@ use orchestrator_postgres::{Cancelled, NewRun, StoreError};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::people_http::{error, failed, Shared};
+use crate::people_http::{error, failed, refuse, Shared};
 use crate::people_runs::unseen_run;
 use crate::people_sight::allow_seeing;
 use crate::people_views::one;
@@ -101,17 +101,31 @@ async fn run_now<C: Clock>(
         Err(e) => return failed(&e),
     };
     if !flow.enabled {
-        return error(StatusCode::CONFLICT, "the flow is disabled");
+        return refuse(
+            StatusCode::CONFLICT,
+            "flow_disabled",
+            "the flow is disabled",
+        );
     }
     let core_flow = match s.port.store.core_flow().await {
         Ok(id) => id,
         Err(e) => return failed(&e),
     };
     if core_flow.as_deref() == Some(flow.id.as_str()) {
-        return error(StatusCode::CONFLICT, "the core starts this flow's runs");
+        return refuse(
+            StatusCode::CONFLICT,
+            "core_task",
+            "the core starts this flow's runs",
+        );
     }
     match s.port.store.is_module_flow(&flow.id).await {
-        Ok(true) => return error(StatusCode::CONFLICT, "its module starts this flow's runs"),
+        Ok(true) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "module_task",
+                "its module starts this flow's runs",
+            )
+        }
         Ok(false) => {}
         Err(e) => return failed(&e),
     }
@@ -125,7 +139,7 @@ async fn run_now<C: Clock>(
             tracing::info!(run = %run, "a person queued a run");
             (StatusCode::ACCEPTED, Json(json!({ "run": run }))).into_response()
         }
-        Ok(None) => error(StatusCode::CONFLICT, "the run was not queued"),
+        Ok(None) => refuse(StatusCode::CONFLICT, "not_queued", "the run was not queued"),
         Err(e) => failed(&e),
     }
 }
@@ -144,8 +158,9 @@ async fn cancel<C: Clock>(
     }
     match s.port.store.run_view(&id).await {
         Ok(Some(run)) if run.flow_owner.is_some() => {
-            return error(
+            return refuse(
                 StatusCode::CONFLICT,
+                "module_task",
                 "its module starts and stops this flow's runs",
             );
         }
@@ -168,7 +183,7 @@ async fn cancel<C: Clock>(
             (StatusCode::ACCEPTED, Json(body)).into_response()
         }
         Cancelled::Nothing => one(s.port.store.run_view(&id).await, "run", |_| {
-            error(StatusCode::CONFLICT, "the run has ended")
+            refuse(StatusCode::CONFLICT, "run_ended", "the run has ended")
         }),
     }
 }

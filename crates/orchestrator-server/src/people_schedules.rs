@@ -23,7 +23,7 @@ use schedule::{ScheduleSpec, ScheduleTrigger};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::people_http::{error, failed, Shared};
+use crate::people_http::{error, failed, refuse, Shared};
 use crate::people_sight::{allow_seeing, Sight};
 use crate::people_views::one;
 use crate::{Clock, PeopleState, MANAGE_SCHEDULES, VIEW_FLOWS};
@@ -165,7 +165,11 @@ async fn own<C: Clock>(
     let mut kept = None;
     let response = one(found, "schedule", |schedule| {
         if schedule.core_id.is_some() {
-            return error(StatusCode::CONFLICT, "the core keeps this schedule");
+            return refuse(
+                StatusCode::CONFLICT,
+                "core_schedule",
+                "the core keeps this schedule",
+            );
         }
         kept = Some(schedule);
         StatusCode::OK.into_response()
@@ -199,7 +203,9 @@ async fn enable<C: Clock>(
     let next = if body.enabled {
         match schedule.spec.next_after(&schedule.id, s.port.clock.now()) {
             Ok(Some(next)) => Some(next),
-            Ok(None) | Err(_) => return error(StatusCode::CONFLICT, "it fires no more"),
+            Ok(None) | Err(_) => {
+                return refuse(StatusCode::CONFLICT, "schedule_ended", "it fires no more")
+            }
         }
     } else {
         None

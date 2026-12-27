@@ -47,12 +47,14 @@ async fn a_call_without_run_workflow_is_refused_and_changes_nothing() {
     refused_each_way(&app, &core, RUN_WORKFLOW, &calls).await;
     core.holds(&[VIEW_FLOWS]);
     for (method, uri, body) in &calls {
-        let (status, _) = call(&app, method.clone(), uri, true, body.clone()).await;
+        let (status, answer) = call(&app, method.clone(), uri, true, body.clone()).await;
         assert_eq!(
             status,
             StatusCode::FORBIDDEN,
             "{uri}: seeing is not running"
         );
+        assert_eq!(answer["error"], "not_allowed", "{uri}");
+        assert!(answer["message"].as_str().is_some_and(|m| !m.is_empty()));
     }
     assert_eq!(runs(&h).await, [(run, "queued".to_string())]);
 }
@@ -89,13 +91,20 @@ async fn a_person_runs_a_flow_now_and_cancels_runs() {
         (status, answer["state"].as_str()),
         (StatusCode::OK, Some("cancelled"))
     );
-    let (status, _) = post(format!("/api/v1/runs/{first}/cancel")).await;
+    let (status, answer) = post(format!("/api/v1/runs/{first}/cancel")).await;
     assert_eq!(status, StatusCode::CONFLICT, "it has ended");
+    assert_eq!(
+        (answer["error"].as_str(), answer["message"].as_str()),
+        (Some("run_ended"), Some("the run has ended"))
+    );
     for uri in [
         format!("/api/v1/runs/{NO_ID}/cancel"),
         "/api/v1/runs/x/cancel".into(),
     ] {
-        assert_eq!(post(uri).await.0, StatusCode::NOT_FOUND);
+        let (status, answer) = post(uri).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(answer["error"], "not_found");
+        assert_eq!(answer["message"], "no such run");
     }
 
     let (_, queued) = post(format!("/api/v1/flows/{}/runs", flow.id)).await;
@@ -116,8 +125,9 @@ async fn a_person_runs_a_flow_now_and_cancels_runs() {
         .execute(h.store.pool())
         .await
         .unwrap();
-    let (status, _) = post(format!("/api/v1/flows/{}/runs", flow.id)).await;
+    let (status, answer) = post(format!("/api/v1/flows/{}/runs", flow.id)).await;
     assert_eq!(status, StatusCode::CONFLICT, "a disabled flow does not run");
+    assert_eq!(answer["error"], "flow_disabled");
     assert_eq!(runs(&h).await.len(), 2);
 }
 
@@ -131,8 +141,9 @@ async fn the_cores_flow_is_not_run_by_a_person() {
     let (app, core) = people_app_on(port);
     core.holds(&[RUN_WORKFLOW]);
     let uri = format!("/api/v1/flows/{}/runs", flow.id);
-    let (status, _) = call(&app, Method::POST, &uri, true, Value::Null).await;
+    let (status, answer) = call(&app, Method::POST, &uri, true, Value::Null).await;
     assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(answer["error"], "core_task");
     assert!(runs(&h).await.is_empty());
 }
 

@@ -23,7 +23,7 @@ use orchestrator_postgres::{FlowEdit, StoreError};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use crate::people_http::{error, failed, Shared};
+use crate::people_http::{error, failed, refuse, Shared};
 use crate::people_sight::{allow_seeing, Sight};
 use crate::people_views::one;
 use crate::{Clock, PeopleState, MANAGE_FLOWS};
@@ -126,9 +126,11 @@ pub(crate) async fn edit_flow<C: Clock>(
     match s.port.store.update_flow(&id, &edit).await {
         Ok(Some(flow)) => Json(flow).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, "no such flow"),
-        Err(StoreError::Conflict(_)) => {
-            error(StatusCode::CONFLICT, "a flow of that name is in the folder")
-        }
+        Err(StoreError::Conflict(_)) => refuse(
+            StatusCode::CONFLICT,
+            "name_taken",
+            "a flow of that name is in the folder",
+        ),
         Err(StoreError::Invalid(_)) => error(StatusCode::UNPROCESSABLE_ENTITY, "no such folder"),
         Err(e) => failed(&e),
     }
@@ -163,13 +165,23 @@ async fn set_flow_pause<C: Clock>(
         return refused;
     }
     match s.port.store.is_module_flow(id).await {
-        Ok(true) => return error(StatusCode::CONFLICT, "its module keeps this flow"),
+        Ok(true) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "module_task",
+                "its module pauses and resumes this flow",
+            )
+        }
         Ok(false) => {}
         Err(e) => return failed(&e),
     }
     match s.port.store.core_flow().await {
         Ok(core) if core.as_deref() == Some(id) => {
-            return error(StatusCode::CONFLICT, "the core keeps this flow");
+            return refuse(
+                StatusCode::CONFLICT,
+                "core_task",
+                "the core keeps this flow",
+            );
         }
         Ok(_) => {}
         Err(e) => return failed(&e),

@@ -219,15 +219,20 @@ pub enum Refused {
 
 impl IntoResponse for Refused {
     fn into_response(self) -> Response {
-        let (status, why) = match self {
-            Self::NotSignedIn => (StatusCode::UNAUTHORIZED, "not signed in"),
-            Self::NotAllowed => (StatusCode::FORBIDDEN, "not allowed"),
+        let (status, code, why) = match self {
+            Self::NotSignedIn => (StatusCode::UNAUTHORIZED, "not_signed_in", "not signed in"),
+            Self::NotAllowed => (
+                StatusCode::FORBIDDEN,
+                "not_allowed",
+                "the person does not hold the action this needs",
+            ),
             Self::Unavailable => (
                 StatusCode::SERVICE_UNAVAILABLE,
+                "permissions_unavailable",
                 "permissions cannot be read now",
             ),
         };
-        (status, Json(json!({ "error": why }))).into_response()
+        (status, Json(json!({ "error": code, "message": why }))).into_response()
     }
 }
 

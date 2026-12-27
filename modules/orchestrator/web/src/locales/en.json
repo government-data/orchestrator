@@ -20,7 +20,27 @@
     "notFound": "It no longer exists.",
     "refused": "Refused: {{why}}",
     "unexpected": "Something went wrong. Try again.",
-    "noPage": "There is no such page"
+    "noPage": "There is no such page",
+    "tooEarly": "Not yet: wait for what comes before it to finish and try again.",
+    "status": "Refused by the server (HTTP {{status}}).",
+    "server": "The orchestrator failed to answer (HTTP {{status}}). Try again; if it persists, tell support the reference.",
+    "network": "The orchestrator did not answer: check the connection and try again.",
+    "request": "Reference: {{id}}",
+    "code": {
+      "run_ended": "The run has already finished: there is nothing left to cancel.",
+      "module_task": "A module's task: its module runs, pauses and cancels it; it is not handled here.",
+      "core_task": "The platform core's task: it is not handled from the orchestrator.",
+      "core_schedule": "The platform core's schedule: it is not changed from the orchestrator.",
+      "schedule_ended": "The schedule has no more fires ahead.",
+      "flow_disabled": "The task is disabled: enable it before running it.",
+      "not_queued": "The run was not queued. Try again.",
+      "name_taken": "There is already a task of that name in that folder.",
+      "not_allowed": "You may not do this: ask an administrator for the permission.",
+      "permissions_unavailable": "The permissions cannot be read now. Try again in a moment.",
+      "not_found": "It no longer exists.",
+      "too_early": "Not yet: wait for what comes before it to finish and try again.",
+      "unavailable": "The orchestrator cannot answer now. Try again in a moment."
+    }
   },
   "flows": {
     "title": "Tasks",

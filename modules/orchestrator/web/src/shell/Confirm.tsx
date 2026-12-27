@@ -2,7 +2,8 @@ import { createEffect, createSignal, createUniqueId, For, onCleanup, Show, type 
 import { Portal, render } from "solid-js/web";
 import { t } from "../i18n";
 import { confirmReady, FOCUSABLE, initialFocus, trapTab, type ConfirmTone } from "./confirm";
-import { problemText } from "./common";
+import { ProblemLines } from "./common";
+import { problemOf, type ProblemText } from "./problem";
 
 /** What a confirmation says and asks. */
 export interface ConfirmText {
@@ -32,7 +33,8 @@ export const ConfirmDialog: Component<
   ConfirmText & {
     open: boolean;
     pending?: boolean;
-    error?: string;
+    /** The failure said inside: words, or words and the request's id. */
+    error?: string | ProblemText;
     onCancel: () => void;
     onConfirm: (typed?: string) => void;
   }
@@ -123,9 +125,11 @@ export const ConfirmDialog: Component<
                 )}
               </Show>
               <Show when={props.error}>
-                <p class="confirm__error" role="alert">
-                  {props.error}
-                </p>
+                {(err) => (
+                  <p class="confirm__error" role="alert">
+                    <ProblemLines problem={typeof err() === "string" ? { text: err() as string } : (err() as ProblemText)} />
+                  </p>
+                )}
               </Show>
               <div class="confirm__actions">
                 <button ref={cancelBtn} type="button" class="btn" disabled={props.pending} onClick={cancel}>
@@ -163,7 +167,7 @@ export function confirmAction(
     document.body.append(host);
     const [open, setOpen] = createSignal(true);
     const [pending, setPending] = createSignal(false);
-    const [error, setError] = createSignal<string>();
+    const [error, setError] = createSignal<ProblemText>();
     const finish = (ok: boolean) => {
       setOpen(false);
       resolve(ok);
@@ -180,7 +184,7 @@ export function confirmAction(
         await opts.run(typed);
         finish(true);
       } catch (err) {
-        setError(problemText(err));
+        setError(problemOf(err));
       } finally {
         setPending(false);
       }
