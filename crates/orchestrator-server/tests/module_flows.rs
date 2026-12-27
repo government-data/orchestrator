@@ -208,7 +208,7 @@ async fn a_modules_chain_carries_its_labels_and_people_see_its_owner() {
     .await;
     assert_eq!(flow["owner"], "quality");
     assert_eq!(flow["waits_for"][0]["name"], "advisors");
-    let (status, _) = call(
+    let (status, answer) = call(
         &app,
         Method::POST,
         &format!("/api/v1/flows/{clients}/runs"),
@@ -217,6 +217,7 @@ async fn a_modules_chain_carries_its_labels_and_people_see_its_owner() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "its module starts its runs");
+    assert_eq!(answer["error"], "module_task");
 }
 
 #[tokio::test]
@@ -502,30 +503,42 @@ async fn a_guarded_process_is_seen_only_by_whoever_holds_its_permission() {
     );
 
     // Writes: hidden is not found; a module's flow is its module's.
-    for (method, uri, want) in [
+    for (method, uri, want, code) in [
         (
             Method::POST,
             format!("/api/v1/runs/{hidden}/cancel"),
             StatusCode::NOT_FOUND,
+            "not_found",
         ),
         (
             Method::POST,
             format!("/api/v1/runs/{seen}/cancel"),
             StatusCode::CONFLICT,
+            "module_task",
         ),
         (
             Method::PUT,
             format!("/api/v1/flows/{leads}/pause"),
             StatusCode::NOT_FOUND,
+            "not_found",
         ),
         (
             Method::PUT,
             format!("/api/v1/flows/{sales}/pause"),
             StatusCode::CONFLICT,
+            "module_task",
         ),
     ] {
-        let (status, _) = call(&app, method, &uri, true, json!({})).await;
-        assert_eq!(status, want, "{uri}");
+        let (status, answer) = call(&app, method, &uri, true, json!({})).await;
+        assert_eq!(
+            (status, answer["error"].as_str()),
+            (want, Some(code)),
+            "{uri}"
+        );
+        assert!(
+            answer["message"].as_str().is_some_and(|m| !m.is_empty()),
+            "{uri}"
+        );
     }
 
     // Every source: the platform's too; the `admin` role: everything.
@@ -590,7 +603,7 @@ async fn a_flow_says_what_the_person_may_do_with_it() {
             json!(true)
         )
     );
-    let (status, _) = call(
+    let (status, answer) = call(
         &app,
         Method::PUT,
         &format!("/api/v1/flows/{}/pause", core_flow.id),
@@ -599,6 +612,7 @@ async fn a_flow_says_what_the_person_may_do_with_it() {
     )
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "the core keeps its flow");
+    assert_eq!(answer["error"], "core_task");
 }
 
 /// A folder no longer declared but kept for its flows' runs, which named no

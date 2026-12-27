@@ -20,7 +20,27 @@
     "notFound": "Ya no existe.",
     "refused": "Rechazado: {{why}}",
     "unexpected": "Algo salió mal. Intentar de nuevo.",
-    "noPage": "Esta página no existe"
+    "noPage": "Esta página no existe",
+    "tooEarly": "Todavía no se puede: esperar a que termine lo que va antes e intentar de nuevo.",
+    "status": "Rechazado por el servidor (HTTP {{status}}).",
+    "server": "El orquestador falló al responder (HTTP {{status}}). Intentar de nuevo; si sigue, avisar a soporte con la referencia.",
+    "network": "Sin respuesta del orquestador: revisar la conexión e intentar de nuevo.",
+    "request": "Referencia: {{id}}",
+    "code": {
+      "run_ended": "La ejecución ya terminó: no queda nada que cancelar.",
+      "module_task": "Tarea de un módulo: su módulo la ejecuta, la pausa y la cancela; no se maneja desde aquí.",
+      "core_task": "Tarea del núcleo de la plataforma: no se maneja desde el orquestador.",
+      "core_schedule": "Programación del núcleo de la plataforma: no se cambia desde el orquestador.",
+      "schedule_ended": "La programación ya no tiene disparos futuros.",
+      "flow_disabled": "La tarea está desactivada: activarla antes de ejecutarla.",
+      "not_queued": "La ejecución no quedó en cola. Intentar de nuevo.",
+      "name_taken": "Ya hay una tarea con ese nombre en esa carpeta.",
+      "not_allowed": "Sin permiso para esto: pedirlo a un administrador.",
+      "permissions_unavailable": "No se pudieron leer los permisos ahora. Intentar de nuevo en un momento.",
+      "not_found": "Ya no existe.",
+      "too_early": "Todavía no se puede: esperar a que termine lo que va antes e intentar de nuevo.",
+      "unavailable": "El orquestador no puede responder ahora. Intentar de nuevo en un momento."
+    }
   },
   "flows": {
     "title": "Tasks",

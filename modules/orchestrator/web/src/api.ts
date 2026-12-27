@@ -13,9 +13,27 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The refusal's code (`run_ended`, `module_task`…), if it sent one. */
+    readonly code?: string,
+    /** The server's own words (English), if it sent any. */
+    readonly said?: string,
+    /** The answer's `X-Request-Id`, which the installation's logs name. */
+    readonly requestId?: string,
   ) {
     super(message);
   }
+}
+
+/** The refusal an answer that is not ok carries: `{"error", "message"}`. */
+export function refusalOf(status: number, body: unknown, requestId?: string | null): ApiError {
+  const o = (body && typeof body === "object" ? body : {}) as { error?: unknown; message?: unknown };
+  const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
+  const error = text(o.error);
+  const message = text(o.message);
+  // An older server sent its words as `error`: a code is lower snake case.
+  const code = error && /^[a-z0-9_]+$/.test(error) ? error : undefined;
+  const said = message ?? (code ? undefined : error);
+  return new ApiError(status, code ?? said ?? `HTTP ${status}`, code, said, requestId ?? undefined);
 }
 
 /** A query string of the values set (empty and undefined left out). */
@@ -44,12 +62,16 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     return signIn();
   }
   const text = await res.text();
-  const json = text ? (JSON.parse(text) as unknown) : null;
   if (!res.ok) {
-    const why = (json as { error?: unknown } | null)?.error;
-    throw new ApiError(res.status, typeof why === "string" ? why : `HTTP ${res.status}`);
+    let body: unknown = null;
+    try {
+      body = text ? (JSON.parse(text) as unknown) : null;
+    } catch {
+      // Not JSON (a proxy's page): said by its status.
+    }
+    throw refusalOf(res.status, body, res.headers.get("x-request-id"));
   }
-  return json as T;
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 export interface Folder {

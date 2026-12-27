@@ -1,8 +1,7 @@
 import { A } from "@solidjs/router";
 import { Show, type JSX, type ParentComponent } from "solid-js";
-import { ApiError } from "../api";
-import { t } from "../i18n";
 import { Icon } from "./icons";
+import { problemOf, requestText, type ProblemText } from "./problem";
 
 /** A screen's head and body, as the previous orchestrator web's: an optional way
  * back above the title, the actions at the head's right. */
@@ -36,21 +35,20 @@ export const Page: ParentComponent<{
   </section>
 );
 
-/** What a person reads for an error of the API. */
-export function problemText(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 403) return t("errors.forbidden");
-    if (error.status === 503) return t("errors.unavailable");
-    if (error.status === 404) return t("errors.notFound");
-    return t("errors.refused", { why: error.message });
-  }
-  return t("errors.unexpected");
-}
+/** A failure's words, and its request's id as smaller text. */
+export const ProblemLines = (props: { problem: ProblemText }) => (
+  <>
+    <span>{props.problem.text}</span>
+    <Show when={props.problem.requestId}>
+      {(id) => <small class="problem__ref">{requestText(id())}</small>}
+    </Show>
+  </>
+);
 
 export const Problem = (props: { error: unknown }) => (
   <Show when={props.error}>
     <div class="notice" role="alert">
-      {problemText(props.error)}
+      <ProblemLines problem={problemOf(props.error)} />
     </div>
   </Show>
 );
