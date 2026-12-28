@@ -464,3 +464,20 @@
   color: var(--color-muted);
   font-family: var(--font-mono, ui-monospace, monospace);
 }
+
+/* Rows where a text box or select sits beside its buttons (the toolbars,
+   "run with" variables): every control one height, centred. */
+.toolbar > :is(select, input:not([type="checkbox"])),
+.toolbar:has(> :is(select, input:not([type="checkbox"]), .toolbar__labelled))
+  > .btn,
+.toolbar__labelled > :is(select, input:not([type="checkbox"])),
+.run-with__row > :is(input, select, .btn) {
+  box-sizing: border-box;
+  height: var(--control-height, 2.5rem);
+}
+
+.toolbar:has(> :is(select, input:not([type="checkbox"]), .toolbar__labelled))
+  > .btn,
+.run-with__row > .btn {
+  justify-content: center;
+}
