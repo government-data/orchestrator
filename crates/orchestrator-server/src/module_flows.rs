@@ -291,7 +291,7 @@ mod tests {
 
     fn asked() -> ModuleFlowsAsked {
         serde_json::from_value(json!({
-            "owner": "quality", "engine": "trino", "line": "-", "timeout_secs": 3600,
+            "owner": "quality", "engine": "sql-engine", "line": "-", "timeout_secs": 3600,
             "folders": [{"key": "source:s", "name": "Calidad · s"}],
             "flows": [{"key": "dataset:a", "folder": "source:s", "name": "a",
                        "waits_for": ["dataset:b"]}]

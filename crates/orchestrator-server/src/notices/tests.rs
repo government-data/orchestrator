@@ -21,7 +21,7 @@ fn run(state: RunState) -> NoticeRun {
         flow_id: "33333333-3333-3333-3333-333333333333".into(),
         flow_name: "daily load".into(),
         folder_name: "sales".into(),
-        engine: "trino".into(),
+        engine: "sql-engine".into(),
         cluster: Some("c-1".into()),
         state,
         schedule_id: None,
@@ -121,7 +121,7 @@ fn a_failed_run_names_its_class_and_the_engines_words() {
     r.finished_at = Some(at("2026-12-25T10:03:04Z"));
     r.error_class = Some("table_not_found".into());
     r.interruption = Some("runner_lost".into());
-    r.cause = Some("statement insert: Trino says: line 1:8: Table 'x' does not exist".into());
+    r.cause = Some("statement insert: Engine says: line 1:8: Table 'x' does not exist".into());
     r.counts = json!({"rows": 5, "note": "text"});
     let n = manual(&r, None);
     valid(&n);
@@ -162,7 +162,7 @@ fn ended_runs_are_done_or_a_notice() {
 #[test]
 fn the_engines_words_are_one_line() {
     assert_eq!(
-        engine_words("statement a: Trino says: bad\tthing"),
+        engine_words("statement a: Engine says: bad\tthing"),
         "bad thing"
     );
     assert_eq!(engine_words("runner gave up"), "runner gave up");
