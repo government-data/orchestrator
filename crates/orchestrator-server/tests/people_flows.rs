@@ -92,12 +92,13 @@ async fn a_person_edits_a_flow() {
         (Some("continue"), Some("nightly"))
     );
 
-    let (status, _) = patch(json!({"folder_id": other.folder_id, "name": "weekly"})).await;
+    let (status, answer) = patch(json!({"folder_id": other.folder_id, "name": "weekly"})).await;
     assert_eq!(
         status,
         StatusCode::CONFLICT,
         "the name is taken in that folder"
     );
+    assert_eq!(answer["error"], "name_taken");
     let (status, _) = patch(json!({"folder_id": NO_ID})).await;
     assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
     for bad in [

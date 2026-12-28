@@ -53,8 +53,8 @@ rules=$(et_token "job:00000000-0000-4000-8000-00000000000a:rules:loans")
 ana=$(et_token "$ANA")
 bruno=$(et_token "$BRUNO")
 bi=$(et_token bi-superset)
-G=lake.quality_gold.run_summary
-tq_ok "setup: schema" "$admin" "CREATE SCHEMA lake.quality_gold"
+G=lake_qd_lake.quality_gold.run_summary
+tq_ok "setup: schema" "$admin" "CREATE SCHEMA lake_qd_lake.quality_gold"
 tq_ok "setup: table" "$admin" "CREATE TABLE $G (dataset varchar, cut varchar, n bigint)
   WITH (partitioning = ARRAY['dataset'])"
 tq_ok "setup: rows" "$admin" "INSERT INTO $G VALUES ('loans','c1',1),('loans','c2',2),('savings','c1',10)"
@@ -73,19 +73,19 @@ expect "rules: DELETE of the whole table only drops loans" '[["savings",1]]' \
   "$(tq "$rules" "DELETE FROM $G" >/dev/null; tq "$admin" "SELECT dataset, count(*) FROM $G GROUP BY 1")"
 tq_ok "setup: loans again" "$admin" "INSERT INTO $G VALUES ('loans','c1',1),('loans','c2',2)"
 
-g=gold.quality_gold.run_summary
+g=gold_qd_lake.quality_gold.run_summary
 expect "ana: SELECT" '[["loans"],["loans"]]' "$(tq "$ana" "SELECT dataset FROM $g ORDER BY cut")"
 expect "ana: count(*)" '[[2]]' "$(tq "$ana" "SELECT count(*) FROM $g")"
 expect "bruno: GROUP BY" '[["savings",1]]' "$(tq "$bruno" "SELECT dataset, count(*) FROM $g GROUP BY 1")"
 info "ana: SHOW STATS answered: $(tq "$ana" "SHOW STATS FOR $g" | head -c 300)"
-tq_refused "ana: \$partitions" "$ana" "SELECT * FROM gold.quality_gold.\"run_summary\$partitions\"" "PERMISSION_DENIED"
-tq_refused "ana: \$files" "$ana" "SELECT * FROM gold.quality_gold.\"run_summary\$files\"" "PERMISSION_DENIED"
+tq_refused "ana: \$partitions" "$ana" "SELECT * FROM gold_qd_lake.quality_gold.\"run_summary\$partitions\"" "PERMISSION_DENIED"
+tq_refused "ana: \$files" "$ana" "SELECT * FROM gold_qd_lake.quality_gold.\"run_summary\$files\"" "PERMISSION_DENIED"
 expect "ana: information_schema lists the table" '[["run_summary"]]' \
-  "$(tq "$ana" "SELECT table_name FROM gold.information_schema.tables WHERE table_schema = 'quality_gold'")"
+  "$(tq "$ana" "SELECT table_name FROM gold_qd_lake.information_schema.tables WHERE table_schema = 'quality_gold'")"
 tq_refused "ana: the lake catalog" "$ana" "SELECT count(*) FROM $G" "PERMISSION_DENIED"
 tq_refused "ana: a write" "$ana" "INSERT INTO $g VALUES ('loans','c9',9)" "failed"
 expect "bi-superset: lists" '[["run_summary"]]' \
-  "$(tq "$bi" "SELECT table_name FROM gold.information_schema.tables WHERE table_schema = 'quality_gold'")"
+  "$(tq "$bi" "SELECT table_name FROM gold_qd_lake.information_schema.tables WHERE table_schema = 'quality_gold'")"
 expect "bi-superset: no row" '' "$(tq "$bi" "SELECT * FROM $g")"
 
 grants "{\"subject\": \"$BRUNO\", \"namespace\": \"quality_gold\", \"tables\": [\"*\"],

@@ -43,7 +43,8 @@ impl PgStore {
         now: DateTime<Utc>,
         runner_fences: bool,
     ) -> Result<Vec<(String, Interrupted)>, StoreError> {
-        // The core's flow (its schedules' and jobs' chains) continues an
+        // The core's flow and the modules' flows (quality decision 0118)
+        // (its schedules' and jobs' chains) continue an
         // interrupted run unless it was given a rule of its own: its jobs
         // undo an earlier attempt and resume where it was (the engines'
         // contract), so an engine or core restart does not leave a cut
@@ -53,7 +54,8 @@ impl PgStore {
         let rows = sqlx::query(
             "SELECT r.id::text, r.interruption, r.attempt, r.finished_at, f.enabled,
                     COALESCE(f.on_interrupt,
-                             CASE WHEN f.id = s.core_flow_id THEN 'continue' END,
+                             CASE WHEN f.id = s.core_flow_id OR f.owner IS NOT NULL
+                                  THEN 'continue' END,
                              s.on_interrupt) AS rule,
                     COALESCE((WITH RECURSIVE line AS (
                                   SELECT p.id, p.retry_of, p.finished_at

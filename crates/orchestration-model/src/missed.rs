@@ -133,6 +133,31 @@ pub fn fires_to_run(
     missed.into()
 }
 
+/// The fires between `due` and `now` (both included), as
+/// [`fires_to_run`] walks them: how many, the first and the last. What a
+/// late schedule did not run is these less the fires it runs.
+pub fn fires_between(
+    next_after: impl Fn(DateTime<Utc>) -> Option<DateTime<Utc>>,
+    due: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> (u32, Option<DateTime<Utc>>, Option<DateTime<Utc>>) {
+    let (mut n, mut first, mut last) = (0_u32, None, None);
+    let mut fire = due;
+    for _ in 0..100_000 {
+        if fire > now {
+            break;
+        }
+        n += 1;
+        first.get_or_insert(fire);
+        last = Some(fire);
+        match next_after(fire) {
+            Some(next) if next > fire => fire = next,
+            _ => break,
+        }
+    }
+    (n, first, last)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,5 +248,15 @@ mod tests {
         for m in [MissedRuns::Latest, MissedRuns::Skip, MissedRuns::All] {
             assert_eq!(MissedRuns::parse(m.as_str()), Some(m));
         }
+    }
+
+    #[test]
+    fn the_fires_between_are_counted_with_the_first_and_the_last() {
+        let (due, now) = (at("2026-10-25T10:00:00Z"), at("2026-10-25T15:30:00Z"));
+        assert_eq!(
+            fires_between(hourly, due, now),
+            (6, Some(due), Some(at("2026-10-25T15:00:00Z")))
+        );
+        assert_eq!(fires_between(hourly, now, due), (0, None, None));
     }
 }

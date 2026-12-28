@@ -75,10 +75,8 @@ impl WindowTime {
                 duration_minutes,
             } => {
                 let duration = Duration::minutes(i64::from(*duration_minutes));
-                let start = calendar
-                    .at_or_after(cron, timezone, now - duration)
-                    .ok()??;
-                (start <= now && now < start + duration).then_some(start + duration)
+                let start = latest_start(calendar, (cron, timezone), now, duration)?;
+                Some(start + duration)
             }
         }
     }
@@ -97,10 +95,56 @@ impl WindowTime {
                 duration_minutes,
             } => {
                 let duration = Duration::minutes(i64::from(*duration_minutes));
-                calendar.at_or_after(cron, timezone, now - duration).ok()?
+                // An occurrence `duration` before `now` closed at `now`.
+                calendar
+                    .at_or_after(cron, timezone, second_after(now - duration))
+                    .ok()?
             }
         }
     }
+}
+
+/// The first whole second strictly after `t`: cron occurrences fall on
+/// whole seconds, and the calendar drops a fraction of `from`.
+fn second_after(t: DateTime<Utc>) -> DateTime<Utc> {
+    let whole = t - Duration::nanoseconds(i64::from(t.timestamp_subsec_nanos()));
+    whole + Duration::seconds(1)
+}
+
+/// The latest occurrence of `cron` that covers `now` (starts at or before
+/// it and lasts past it), if one does. Occurrences may overlap: the window
+/// is open until the latest of them ends, so this is the last start at or
+/// before `now`, found by bisection over whole seconds with `at_or_after`
+/// (monotone), not the first start after `now - duration`.
+fn latest_start(
+    calendar: &impl CronCalendar,
+    (cron, timezone): (&str, &str),
+    now: DateTime<Utc>,
+    duration: Duration,
+) -> Option<DateTime<Utc>> {
+    let covers = |t: DateTime<Utc>| {
+        calendar
+            .at_or_after(cron, timezone, t)
+            .ok()
+            .flatten()
+            .filter(|s| now - duration < *s && *s <= now)
+    };
+    // The earliest second an occurrence may start and still cover `now`.
+    let first = second_after(now - duration);
+    let mut found = covers(first)?;
+    // Seconds after `first`, up to `now`, from which one still covers.
+    let (mut lo, mut hi) = (0, (now - first).num_seconds());
+    while lo < hi {
+        let mid = lo + (hi - lo + 1) / 2;
+        match covers(first + Duration::seconds(mid)) {
+            Some(s) => {
+                found = s;
+                lo = mid;
+            }
+            None => hi = mid - 1,
+        }
+    }
+    Some(found)
 }
 
 /// What is scheduled while a window is open.
@@ -337,5 +381,60 @@ mod tests {
         let mut off = window("a", "2026-10-25T02:00:00Z", true);
         off.enabled = false;
         assert!(open_windows(&[off], &Mondays, at("2026-10-25T01:00:00Z")).is_empty());
+    }
+
+    /// A calendar with a fixed set of firing instants (minutes after a
+    /// base instant), for the properties below.
+    struct Fires(Vec<DateTime<Utc>>);
+
+    impl CronCalendar for Fires {
+        fn at_or_after(
+            &self,
+            _: &str,
+            _: &str,
+            from: DateTime<Utc>,
+        ) -> Result<Option<DateTime<Utc>>, String> {
+            Ok(self.0.iter().copied().filter(|t| *t >= from).min())
+        }
+    }
+
+    mod properties {
+        use super::*;
+        use proptest::prelude::*;
+
+        fn base() -> DateTime<Utc> {
+            at("2026-10-26T00:00:00Z")
+        }
+
+        proptest! {
+            /// Open iff some occurrence covers `now`, until the latest end
+            /// among those that do: overlapping occurrences keep it open.
+            #[test]
+            fn a_recurrent_window_is_open_until_its_covering_occurrences_end(
+                fires in proptest::collection::btree_set(0i64..600, 0..12),
+                duration in 1u32..240,
+                now in -60i64..900,
+            ) {
+                let fires: Vec<_> =
+                    fires.into_iter().map(|m| base() + Duration::minutes(m)).collect();
+                let now = base() + Duration::minutes(now) + Duration::seconds(now.rem_euclid(3) * 20);
+                let d = Duration::minutes(i64::from(duration));
+                let oracle = fires
+                    .iter()
+                    .filter(|s| **s <= now && now < **s + d)
+                    .map(|s| *s + d)
+                    .max();
+                let w = WindowTime::Recurrent {
+                    cron: "fires".into(),
+                    timezone: "UTC".into(),
+                    duration_minutes: duration,
+                };
+                let calendar = Fires(fires.clone());
+                prop_assert_eq!(w.open_until(&calendar, now), oracle);
+                // When it opened, if open; else when it opens next.
+                let next = fires.iter().copied().filter(|s| now < *s + d).min();
+                prop_assert_eq!(w.next_open(&calendar, now), next);
+            }
+        }
     }
 }

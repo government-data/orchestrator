@@ -23,7 +23,8 @@ use orchestrator_postgres::{FlowEdit, StoreError};
 use serde::{Deserialize, Deserializer};
 use serde_json::Value;
 
-use crate::people_http::{error, failed, Shared};
+use crate::people_http::{error, failed, refuse, Shared};
+use crate::people_sight::{allow_seeing, Sight};
 use crate::people_views::one;
 use crate::{Clock, PeopleState, MANAGE_FLOWS};
 
@@ -105,9 +106,10 @@ pub(crate) async fn edit_flow<C: Clock>(
     Path(id): Path<String>,
     body: Result<Json<EditBody>, JsonRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, MANAGE_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, MANAGE_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let Ok(Json(body)) = body else {
         return error(StatusCode::BAD_REQUEST, "not a flow's edit");
     };
@@ -115,32 +117,74 @@ pub(crate) async fn edit_flow<C: Clock>(
         Ok(edit) => edit,
         Err(why) => return error(StatusCode::UNPROCESSABLE_ENTITY, why),
     };
-    match s.port.store.flow(&id).await {
-        Ok(Some(_)) => {}
-        Ok(None) | Err(StoreError::Invalid(_)) => {
-            return error(StatusCode::NOT_FOUND, "no such flow")
-        }
-        Err(e) => return failed(&e),
+    if let Some(refused) = unseen_flow(&s, &sight, &id).await {
+        return refused;
+    }
+    if edit.folder_id.as_deref().is_some_and(|f| !sight.folder(f)) {
+        return error(StatusCode::UNPROCESSABLE_ENTITY, "no such folder");
     }
     match s.port.store.update_flow(&id, &edit).await {
         Ok(Some(flow)) => Json(flow).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, "no such flow"),
-        Err(StoreError::Conflict(_)) => {
-            error(StatusCode::CONFLICT, "a flow of that name is in the folder")
-        }
+        Err(StoreError::Conflict(_)) => refuse(
+            StatusCode::CONFLICT,
+            "name_taken",
+            "a flow of that name is in the folder",
+        ),
         Err(StoreError::Invalid(_)) => error(StatusCode::UNPROCESSABLE_ENTITY, "no such folder"),
         Err(e) => failed(&e),
     }
 }
 
+/// Why the flow `id` is not shown to whoever sees `sight`, if it is not:
+/// it does not exist, or it is hidden (404 alike).
+async fn unseen_flow<C: Clock>(s: &PeopleState<C>, sight: &Sight, id: &str) -> Option<Response> {
+    match s.port.store.flow(id).await {
+        Ok(Some(flow)) if sight.flow(&flow.id, &flow.folder_id) => None,
+        Ok(Some(_) | None) | Err(StoreError::Invalid(_)) => {
+            Some(error(StatusCode::NOT_FOUND, "no such flow"))
+        }
+        Err(e) => Some(failed(&e)),
+    }
+}
+
+/// A module's flow is paused and resumed by its module only (quality
+/// decision 0118), and the core's flow (retired: the core starts its runs)
+/// by none: a 409.
 async fn set_flow_pause<C: Clock>(
     s: &PeopleState<C>,
     headers: &HeaderMap,
     id: &str,
     pause: bool,
 ) -> Response {
-    if let Err(refused) = s.people.allow(headers, MANAGE_FLOWS).await {
-        return refused.into_response();
+    let sight = match allow_seeing(s, headers, MANAGE_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Some(refused) = unseen_flow(s, &sight, id).await {
+        return refused;
+    }
+    match s.port.store.is_module_flow(id).await {
+        Ok(true) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "module_task",
+                "its module pauses and resumes this flow",
+            )
+        }
+        Ok(false) => {}
+        Err(e) => return failed(&e),
+    }
+    match s.port.store.core_flow().await {
+        Ok(core) if core.as_deref() == Some(id) => {
+            return refuse(
+                StatusCode::CONFLICT,
+                "core_task",
+                "the core keeps this flow",
+            );
+        }
+        Ok(_) => {}
+        Err(e) => return failed(&e),
     }
     let at = pause.then(|| s.port.clock.now());
     let done = s

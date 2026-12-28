@@ -32,7 +32,10 @@ impl CoreSchedules for FakeCore {
     async fn fire(&self, id: &str, fire_at: DateTime<Utc>) -> Option<CoreFire> {
         self.fires.lock().unwrap().push((id.to_string(), fire_at));
         let steps = self.steps.lock().unwrap().clone()?;
-        Some(CoreFire { steps })
+        Some(CoreFire {
+            steps,
+            labels: serde_json::Map::new(),
+        })
     }
 }
 
@@ -45,6 +48,7 @@ fn hourly(enabled: bool) -> Vec<CoreSchedule> {
             trigger: None,
         },
         enabled,
+        flow: None,
     }]
 }
 
@@ -53,6 +57,7 @@ fn cut_chain() -> Vec<ChainStep> {
         kind: kind.into(),
         parameters: json!({"dataset": "sales", "cut": "2026-11-25"}),
         setup: None,
+        engine: None,
     };
     let mut prepare = step("prepare");
     prepare.setup = Some(Setup {
@@ -142,4 +147,55 @@ async fn an_empty_chain_runs_nothing_and_a_dropped_schedule_stops() {
     scheduler.tick().await.unwrap();
     let gone = &h.store.schedules(&flow.id).await.unwrap()[0];
     assert!(!gone.enabled && gone.next_fire_at.is_none());
+}
+
+#[tokio::test]
+async fn a_schedule_naming_a_modules_flow_is_kept_there_once_declared() {
+    use orchestrator_postgres::{Declared, DeclaredFlow, DeclaredFolder};
+    let h = harness().await;
+    h.register().await;
+    let old = h.flow("quality").await;
+    h.store.set_core_flow(&old.id).await.unwrap();
+    let core = Arc::new(FakeCore::default());
+    let mut listed = hourly(true);
+    listed[0].flow = Some(orchestrator_server::FlowRef {
+        owner: "quality".into(),
+        key: "dataset:sales".into(),
+    });
+    *core.schedules.lock().unwrap() = Some(listed);
+    let scheduler =
+        Scheduler::new(h.store.clone(), h.clock.clone()).with_core_schedules(core.clone());
+    scheduler.tick().await.unwrap();
+    assert!(
+        h.store.schedules(&old.id).await.unwrap().is_empty(),
+        "not on the old flow"
+    );
+
+    let done = h
+        .store
+        .declare_module_flows(&Declared {
+            owner: "quality".into(),
+            engine: common::engine(),
+            timeout_secs: 3600,
+            folders: vec![DeclaredFolder {
+                key: "source:erp".into(),
+                name: "Calidad · erp".into(),
+                permission: None,
+            }],
+            flows: vec![DeclaredFlow {
+                key: "dataset:sales".into(),
+                folder: "source:erp".into(),
+                name: "sales".into(),
+                description: String::new(),
+                waits_for: Vec::new(),
+                permission: None,
+            }],
+        })
+        .await
+        .unwrap();
+    let sales = done.flows["dataset:sales"].clone();
+    scheduler.tick().await.unwrap();
+    let kept = h.store.schedules(&sales).await.unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].core_id.as_deref(), Some("sched-1"));
 }

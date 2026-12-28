@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, Show } from "
 import { api, type Flow } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { Icon } from "../shell/icons";
 import { RunFacts } from "../runs/RunDetail";
 import { RunLog } from "../runs/RunLog";
@@ -11,8 +12,14 @@ import { isOpen } from "../runs/runs";
 import { StateBadge } from "../runs/StateBadge";
 import { EngineChip } from "./FlowParts";
 import { FlowRuns } from "./FlowRuns";
-import { flowStatus, formatSeconds, hasVersions, versionText } from "./flows";
+import { flowMay, flowStatus, formatSeconds, hasVersions, versionText, whyNot } from "./flows";
 import "./flows.css";
+
+/** Why `what` is not offered on `flow`, in words; `null` when it is. */
+const why = (flow: Flow, what: "run" | "cancel" | "pause") => {
+  const w = whyNot(flow, what);
+  return w ? t(`flows.${w.key}`, { owner: w.owner ?? "" }) : null;
+};
 
 /** The runs the page reads: the newest, for the bars and Stop. */
 const RUNS = 50;
@@ -70,9 +77,21 @@ export const FlowDetail = () => {
       setAsking(false);
       setQuery({ run: id, state: undefined }, { replace: true });
     });
-  const stop = () =>
+  // Asked in the confirmation dialog, which sends the cancels and says
+  // there why one was refused.
+  const stop = (name: string) =>
     act("stop", async () => {
-      await Promise.all(open().map((r) => api.cancel(r.id)));
+      const ids = open().map((r) => r.id);
+      if (ids.length === 0) return;
+      await confirmAction({
+        title: t("flow.stopConfirm", { count: ids.length }),
+        message: t("flow.stopBody", { count: ids.length, name }),
+        details: [t("run.cancelDetail")],
+        confirmLabel: t("flow.stopConfirm", { count: ids.length }),
+        cancelLabel: t("run.cancelKeep"),
+        pendingLabel: t("run.cancelling"),
+        run: () => Promise.all(ids.map((id) => api.cancel(id))),
+      });
     });
   const togglePause = (f: Flow) => act("pause", () => api.pauseFlow(f.id, !f.paused_at));
 
@@ -89,42 +108,47 @@ export const FlowDetail = () => {
           back={{ href: "/flows", label: t("flows.title") }}
           actions={
             <>
-              <button
-                type="button"
-                class="btn btn--primary"
-                disabled={!!busy() || !f().enabled}
-                title={f().enabled ? t("flow.runHelp") : t("flows.disabledFlow")}
-                onClick={() => void run()}
-              >
-                <Icon name="play" /> {t("flow.run")}
-              </button>
-              <button
-                type="button"
-                class="btn"
-                disabled={!!busy() || !f().enabled}
-                title={t("flow.runWithHelp")}
-                onClick={() => setAsking((a) => !a)}
-              >
-                <Icon name="play" /> {t("flow.runWith")}
-              </button>
+              <Show when={!f().owner}>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  disabled={!!busy() || !flowMay(f()).run}
+                  title={why(f(), "run") ?? (f().enabled ? t("flow.runHelp") : t("flows.disabledFlow"))}
+                  onClick={() => void run()}
+                >
+                  <Icon name="play" /> {t("flow.run")}
+                </button>
+                <button
+                  type="button"
+                  class="btn"
+                  disabled={!!busy() || !flowMay(f()).run}
+                  title={why(f(), "run") ?? t("flow.runWithHelp")}
+                  onClick={() => setAsking((a) => !a)}
+                >
+                  <Icon name="play" /> {t("flow.runWith")}
+                </button>
               <button
                 type="button"
                 class="btn btn--danger"
-                disabled={!!busy() || open().length === 0}
-                title={open().length === 0 ? t("flows.nothingToCancel") : t("flow.stopHelp", { count: open().length })}
-                onClick={() => void stop()}
+                disabled={!!busy() || open().length === 0 || !flowMay(f()).cancel}
+                title={
+                  why(f(), "cancel") ??
+                  (open().length === 0 ? t("flows.nothingToCancel") : t("flow.stopHelp", { count: open().length }))
+                }
+                onClick={() => void stop(f().name)}
               >
                 <Icon name="stop" /> {t("flow.stop")}
               </button>
               <button
                 type="button"
                 class="btn"
-                disabled={!!busy()}
-                title={f().paused_at ? t("flow.resumeHelp") : t("flow.pauseHelp")}
+                disabled={!!busy() || !flowMay(f()).pause}
+                title={why(f(), "pause") ?? (f().paused_at ? t("flow.resumeHelp") : t("flow.pauseHelp"))}
                 onClick={() => void togglePause(f())}
               >
                 <Icon name={f().paused_at ? "resume" : "pause"} /> {f().paused_at ? t("flow.resume") : t("flow.pause")}
               </button>
+              </Show>
               <Show when={hasVersions(f().engine)}>
                 <button
                   type="button"
@@ -141,6 +165,9 @@ export const FlowDetail = () => {
           }
         >
           <Problem error={error() ?? runs.error ?? schedules.error} />
+          <Show when={f().owner}>
+            {(owner) => <div class="notice notice--info">{t("flow.ownedBy", { owner: owner() })}</div>}
+          </Show>
           <Show when={asking()}>
             <RunWith flow={f()} busy={busy() === "run"} onRun={(p) => void run(p)} onCancel={() => setAsking(false)} />
           </Show>
@@ -182,6 +209,21 @@ export const FlowDetail = () => {
             </dd>
             <dt>{t("flow.description")}</dt>
             <dd>{f().description || "—"}</dd>
+            <Show when={(f().waits_for ?? []).length > 0}>
+              <dt title={t("flow.waitsForHelp")}>{t("flow.waitsFor")}</dt>
+              <dd>
+                <For each={f().waits_for ?? []}>
+                  {(w, i) => (
+                    <>
+                      {i() > 0 ? ", " : ""}
+                      <A class="link" href={`/flows/${w.id}`}>
+                        {w.name}
+                      </A>
+                    </>
+                  )}
+                </For>
+              </dd>
+            </Show>
             <dt>{t("flow.timeout")}</dt>
             <dd>{formatSeconds(f().timeout_secs)}</dd>
             <dt>{t("flow.overlap")}</dt>

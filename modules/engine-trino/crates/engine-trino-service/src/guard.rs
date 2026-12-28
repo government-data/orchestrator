@@ -159,7 +159,7 @@ pub fn host_free_pct(meminfo: &str) -> Option<f64> {
         line[name.len()..].split_whitespace().next()?.parse().ok()
     };
     let (total, available) = (field("MemTotal:")?, field("MemAvailable:")?);
-    (total > 0.0).then(|| available / total * 100.0)
+    (total > 0.0).then_some(available / total * 100.0)
 }
 
 /// The cgroup's headroom, %: `None` without a limit (`max`).

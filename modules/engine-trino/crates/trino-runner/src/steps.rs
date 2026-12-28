@@ -57,8 +57,50 @@ enum Filled {
     Document,
     /// The findings key, from the run's secrets.
     Key,
+    /// A secret of the run's named as the placeholder.
+    Secret,
     /// A domains read's outcome, from the runner's DNS checks.
     Domains(usize),
+}
+
+/// Where placeholder `p` of `bundle` is filled from, or why it may not be.
+fn filled_from(
+    bundle: &Bundle,
+    index: &BTreeMap<&str, usize>,
+    p: &crate::bundle::Placeholder,
+) -> Result<Filled, &'static str> {
+    Ok(match (p.kind, &p.from) {
+        (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => {
+            Filled::Document
+        }
+        (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
+        (PlaceholderType::Secret, None) if bundle.kind == crate::document::INSTALL => {
+            Filled::Secret
+        }
+        (PlaceholderType::Domains, Some(from)) if bundle.kind == crate::domains::DOMAINS => {
+            let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
+            let read = matches!(bundle.statements[source].expects, Expects::Domains { .. });
+            if !read || from.column != "domain" {
+                return Err("bad placeholder");
+            }
+            Filled::Domains(source)
+        }
+        (
+            PlaceholderType::Text
+            | PlaceholderType::Key
+            | PlaceholderType::Domains
+            | PlaceholderType::Secret,
+            _,
+        )
+        | (_, None) => return Err("bad placeholder"),
+        (_, Some(from)) => {
+            let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
+            if !one_row_with(&bundle.statements[source].expects, &from.column) {
+                return Err("bad placeholder");
+            }
+            Filled::Answer(source)
+        }
+    })
 }
 
 /// The load checks of amendment A1.
@@ -77,29 +119,7 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
             && p.name
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        let source = match (p.kind, &p.from) {
-            (PlaceholderType::Text, None) if bundle.kind == crate::document::ENTITY_KEY => {
-                Filled::Document
-            }
-            (PlaceholderType::Key, None) if bundle.kind == crate::document::INSTALL => Filled::Key,
-            (PlaceholderType::Domains, Some(from)) if bundle.kind == crate::domains::DOMAINS => {
-                let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
-                let read = matches!(bundle.statements[source].expects, Expects::Domains { .. });
-                if !read || from.column != "domain" {
-                    return Err("bad placeholder");
-                }
-                Filled::Domains(source)
-            }
-            (PlaceholderType::Text | PlaceholderType::Key | PlaceholderType::Domains, _)
-            | (_, None) => return Err("bad placeholder"),
-            (_, Some(from)) => {
-                let source = *index.get(from.statement.as_str()).ok_or("unknown source")?;
-                if !one_row_with(&bundle.statements[source].expects, &from.column) {
-                    return Err("bad placeholder");
-                }
-                Filled::Answer(source)
-            }
-        };
+        let source = filled_from(bundle, &index, p)?;
         if !ok_name {
             return Err("bad placeholder");
         }
@@ -152,6 +172,9 @@ pub(crate) fn check(bundle: &Bundle) -> Result<(), &'static str> {
                 Some(Filled::Document) if is_values(&st.expects) => {}
                 // The findings key goes only into a write.
                 Some(Filled::Key) if matches!(st.expects, Expects::Count { .. }) => {}
+                // A secret goes only into a statement with no rows, as
+                // the query engine's own (its catalog's keys).
+                Some(Filled::Secret) if matches!(st.expects, Expects::Done) => {}
                 // A domains read's outcome goes only into a later write.
                 Some(Filled::Domains(source))
                     if plan.ended_before(i, *source)
@@ -242,4 +265,102 @@ pub(crate) fn fill(sql: &str, known: &Known, texts: &Texts) -> Option<String> {
     }
     out.push_str(rest);
     Some(out)
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// Whether `t` is `-?\d{1,19}`, the `-` only for a `bigint`.
+    fn digits_ok(t: &str, kind: PlaceholderType) -> bool {
+        let d = match (kind, t.strip_prefix('-')) {
+            (PlaceholderType::Bigint, Some(d)) => d,
+            (_, Some(_)) => return false,
+            (_, None) => t,
+        };
+        (1..=19).contains(&d.len()) && d.bytes().all(|b| b.is_ascii_digit())
+    }
+
+    fn kind() -> impl Strategy<Value = PlaceholderType> {
+        prop_oneof![
+            Just(PlaceholderType::Bigint),
+            Just(PlaceholderType::SnapshotId)
+        ]
+    }
+
+    /// A template's literal stretch: anything but `{` (so no token starts
+    /// in it or across its edge), with quotes, `}`, newlines and unicode.
+    fn stretch() -> impl Strategy<Value = String> {
+        "[^{]{0,12}"
+    }
+
+    /// A value: anything, braces and other tokens included.
+    fn any_value() -> impl Strategy<Value = String> {
+        prop_oneof![
+            "\\PC{0,12}",
+            "[a-z{}'\n]{0,6}\\{\\{[a-z]{1,3}\\}\\}[a-z{}'\n]{0,6}"
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn only_decimal_digits_pass(
+            text in "-?[0-9]{0,21}|[-+0-9 a-f٣.]{0,6}|\\PC{0,8}",
+            n in any::<i64>(),
+            u in any::<u64>(),
+            kind in kind(),
+        ) {
+            let got = checked(&Value::String(text.clone()), kind);
+            prop_assert_eq!(got.is_some(), digits_ok(&text, kind));
+            if let Some(g) = got {
+                prop_assert_eq!(g, text);
+            }
+            for v in [Value::from(n), Value::from(u)] {
+                let s = v.to_string();
+                prop_assert_eq!(checked(&v, kind), digits_ok(&s, kind).then_some(s));
+            }
+        }
+
+        /// Each token is filled once, where it stands, with its value as
+        /// given: a value holding `{{other}}` is never filled again.
+        #[test]
+        fn each_token_is_filled_once_in_place(
+            parts in proptest::collection::vec((stretch(), 0usize..4), 0..6),
+            tail in stretch(),
+            values in proptest::collection::vec(any_value(), 4),
+            as_text in proptest::collection::vec(any::<bool>(), 4),
+        ) {
+            let names = ["a", "b", "other", "x_1"];
+            let mut known = Known::default();
+            let mut texts = Texts::default();
+            for (i, n) in names.iter().enumerate() {
+                if as_text[i] {
+                    texts.insert((*n).to_string(), values[i].clone());
+                } else {
+                    known.0.insert((*n).to_string(), values[i].clone());
+                }
+            }
+            let mut sql = String::new();
+            let mut want = String::new();
+            for (s, t) in &parts {
+                sql.push_str(s);
+                want.push_str(s);
+                sql.push_str(&format!("{{{{{}}}}}", names[*t]));
+                want.push_str(&values[*t]);
+            }
+            sql.push_str(&tail);
+            want.push_str(&tail);
+            let tokens = tokens(&sql).unwrap();
+            prop_assert_eq!(tokens.len(), parts.len());
+            prop_assert_eq!(fill(&sql, &known, &texts), Some(want));
+        }
+
+        /// A token with no value leaves nothing half filled.
+        #[test]
+        fn an_unknown_token_fills_nothing(a in stretch(), b in stretch()) {
+            let sql = format!("{a}{{{{missing}}}}{b}");
+            prop_assert_eq!(fill(&sql, &Known::default(), &Texts::default()), None);
+        }
+    }
 }

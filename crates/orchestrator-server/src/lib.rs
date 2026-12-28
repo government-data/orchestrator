@@ -2,6 +2,7 @@
 //! schedules and looks after runs, and the engine port that engine modules'
 //! runners pull their runs from. It never names an engine.
 
+mod access;
 mod clock;
 mod core_api;
 mod core_calls;
@@ -19,7 +20,10 @@ mod import;
 mod inventory;
 mod machines;
 mod metrics;
+mod module_flows;
+mod module_strays;
 mod modules;
+pub mod notices;
 mod outbox;
 mod people;
 mod people_flows;
@@ -27,6 +31,7 @@ mod people_http;
 mod people_run;
 mod people_runs;
 mod people_schedules;
+mod people_sight;
 mod people_views;
 mod port;
 mod removal;
@@ -40,12 +45,15 @@ mod token;
 mod web;
 mod web_auth;
 
+pub use access::{Effect, Held, Statement};
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use core_api::{
     CoreToken, HttpEffectiveActions, HttpMachineList, HttpModuleList, MachineClient, CORE_AUDIENCE,
 };
 pub use core_calls::{core_router, DrainAnswer};
-pub use core_chains::{chains_router, ChainAsked, ChainStarted, CORE_JOB_ORIGIN};
+pub use core_chains::{
+    chains_router, is_label_name, ChainAsked, ChainOutcome, ChainStarted, FlowRef, CORE_JOB_ORIGIN,
+};
 pub use core_flow::CoreFlowAsked;
 pub use core_schedules::{is_core_id, CoreFire, CoreSchedule, CoreSchedules};
 pub use core_schedules_http::HttpCoreSchedules;
@@ -63,11 +71,12 @@ pub use import::{
 };
 pub use machines::MachineList;
 pub use metrics::{Metrics, RunResult};
+pub use module_flows::ModuleFlowsAsked;
 pub use modules::{installed_lines, ModuleList};
 pub use outbox::{send_outbox, OutboxSent};
 pub use people::{
-    person_of, CachedActions, EffectiveActions, OidcPeople, People, Person, PersonTokens, Refused,
-    IMPORT_FLOWS, MANAGE_FLOWS, MANAGE_SCHEDULES, RUN_WORKFLOW, VIEW_FLOWS,
+    person_of, CachedActions, Effective, EffectiveActions, OidcPeople, People, Person,
+    PersonTokens, Refused, IMPORT_FLOWS, MANAGE_FLOWS, MANAGE_SCHEDULES, RUN_WORKFLOW, VIEW_FLOWS,
 };
 pub use people_http::{people_router, PeopleState};
 pub use port::{runner_of, EnginePort, Machine, PortError};

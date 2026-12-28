@@ -21,12 +21,12 @@ et_rustfs || exit 1
 et_core
 et_coordinator || exit 1
 admin=$(et_token qd-admin)
-T=lake.qo_verify.t
+T=lake_qd_lake.qo_verify.t
 # A slow INSERT of one row: 60 M hashes.
 INSERT="INSERT INTO $T SELECT sum(length(to_hex(sha256(to_utf8(CAST(a * 1000000 + b * 1000 + c AS varchar))))))
   FROM UNNEST(sequence(1, 60)) x(a) CROSS JOIN UNNEST(sequence(1, 1000)) y(b) CROSS JOIN UNNEST(sequence(1, 1000)) z(c)"
 FAST="INSERT INTO $T SELECT a FROM UNNEST(sequence(1, 1000)) x(a)"
-tq_ok "setup" "$admin" "CREATE SCHEMA lake.qo_verify"
+tq_ok "setup" "$admin" "CREATE SCHEMA lake_qd_lake.qo_verify"
 tq_ok "setup" "$admin" "CREATE TABLE $T (x bigint)"
 running() {
   tq "$admin" "SELECT query_id, state FROM system.runtime.queries WHERE query LIKE 'INSERT INTO $T%'

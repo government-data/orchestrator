@@ -138,6 +138,7 @@ async fn a_fire_answers_its_steps_with_the_setup_and_is_asked_in_utc() {
                 key: "dataset:sales".into(),
                 fingerprint: "9f86d081884c7d65".into(),
             }),
+            engine: None,
         }
     );
     assert_eq!(fired.steps[2].setup, None);

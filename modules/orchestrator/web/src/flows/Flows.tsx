@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, onCleanup, Show } from "
 import { api, type Flow } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { Icon, type IconName } from "../shell/icons";
 import { EngineChip, ListIcon, RunCircles, Track } from "./FlowParts";
 import {
@@ -16,6 +17,8 @@ import {
   STATUS_FILTERS,
   versionText,
   hasVersions,
+  flowMay,
+  whyNot,
 } from "./flows";
 
 type Params = { engine?: string; folder?: string; status?: string; q?: string };
@@ -93,7 +96,9 @@ export const Flows = () => {
   const allShown = () => shown().length > 0 && shown().every((f) => selected().has(f.id));
   const pauseChosen = (paused: boolean) =>
     act("batch", async () => {
-      await Promise.all(chosen().map((f) => api.pauseFlow(f.id, paused)));
+      // A module's flow (and the core's) is not a person's to pause, nor
+      // one the person may not pause: left out.
+      await Promise.all(chosen().filter((f) => flowMay(f).pause).map((f) => api.pauseFlow(f.id, paused)));
       setSelected(new Set<string>());
     });
 
@@ -234,7 +239,20 @@ export const Flows = () => {
                   onRun={() => void act(`run:${flow.id}`, () => api.runNow(flow.id))}
                   onCancel={() => {
                     const run = flow.summary?.last_run?.id;
-                    if (run) void act(`cancel:${flow.id}`, () => api.cancel(run));
+                    // Asked in the confirmation dialog, which sends the
+                    // cancel and says there why it was refused.
+                    if (run)
+                      void act(`cancel:${flow.id}`, () =>
+                        confirmAction({
+                          title: t("run.cancelConfirm"),
+                          message: t("flows.cancelBody", { name: flow.name }),
+                          details: [t("run.cancelDetail")],
+                          confirmLabel: t("run.cancelConfirm"),
+                          cancelLabel: t("run.cancelKeep"),
+                          pendingLabel: t("run.cancelling"),
+                          run: () => api.cancel(run),
+                        }),
+                      );
                   }}
                   onPause={() =>
                     void act(`pause:${flow.id}`, () => api.pauseFlow(flow.id, !flow.paused_at))
@@ -311,14 +329,21 @@ const FlowRow = (props: {
   const last = () => sum()?.last_run ?? null;
   const open = () => lastOpen(f());
   const page = () => `/flows/${f().id}`;
+  const may = () => flowMay(f());
+  /** Why `what` is not offered, in words; `null` when it is. */
+  const blocked = (what: "run" | "cancel" | "pause") => {
+    const why = whyNot(f(), what);
+    return why ? t(`flows.${why.key}`, { owner: why.owner ?? "" }) : null;
+  };
   const runLabel = () =>
-    !f().enabled
+    blocked("run") ??
+    (!f().enabled
       ? t("flows.disabledFlow")
       : open()
         ? last()?.state === "queued"
           ? t("flows.alreadyQueued")
           : t("flows.alreadyRunning")
-        : t("flows.runFlow", { name: f().name });
+        : t("flows.runFlow", { name: f().name }));
   return (
     <tr classList={{ "row--disabled": !f().enabled }}>
       <td class="table__check">
@@ -455,25 +480,29 @@ const FlowRow = (props: {
             tone="primary"
             label={runLabel()}
             busy={open() || props.busy(`run:${f().id}`)}
-            disabled={!f().enabled}
+            disabled={!may().run}
             onClick={props.onRun}
           />
           <RowButton
             icon="stop"
             tone="danger"
-            label={open() ? t("flows.cancelRun") : t("flows.nothingToCancel")}
+            label={
+              blocked("cancel") ?? (open() ? t("flows.cancelRun") : t("flows.nothingToCancel"))
+            }
             busy={props.busy(`cancel:${f().id}`)}
-            disabled={!open()}
+            disabled={!open() || !may().cancel}
             onClick={props.onCancel}
           />
           <RowButton
             icon={f().paused_at ? "resume" : "pause"}
             label={
-              f().paused_at
+              blocked("pause") ??
+              (f().paused_at
                 ? t("flows.resumeFlow", { name: f().name })
-                : t("flows.pauseFlow", { name: f().name })
+                : t("flows.pauseFlow", { name: f().name }))
             }
             busy={props.busy(`pause:${f().id}`)}
+            disabled={!may().pause}
             onClick={props.onPause}
           />
           <RowLink

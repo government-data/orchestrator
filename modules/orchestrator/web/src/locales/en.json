@@ -20,7 +20,27 @@
     "notFound": "It no longer exists.",
     "refused": "Refused: {{why}}",
     "unexpected": "Something went wrong. Try again.",
-    "noPage": "There is no such page"
+    "noPage": "There is no such page",
+    "tooEarly": "Not yet: wait for what comes before it to finish and try again.",
+    "status": "Refused by the server (HTTP {{status}}).",
+    "server": "The orchestrator failed to answer (HTTP {{status}}). Try again; if it persists, tell support the reference.",
+    "network": "The orchestrator did not answer: check the connection and try again.",
+    "request": "Reference: {{id}}",
+    "code": {
+      "run_ended": "The run has already finished: there is nothing left to cancel.",
+      "module_task": "A module's task: its module runs, pauses and cancels it; it is not handled here.",
+      "core_task": "The platform core's task: it is not handled from the orchestrator.",
+      "core_schedule": "The platform core's schedule: it is not changed from the orchestrator.",
+      "schedule_ended": "The schedule has no more fires ahead.",
+      "flow_disabled": "The task is disabled: enable it before running it.",
+      "not_queued": "The run was not queued. Try again.",
+      "name_taken": "There is already a task of that name in that folder.",
+      "not_allowed": "You may not do this: ask an administrator for the permission.",
+      "permissions_unavailable": "The permissions cannot be read now. Try again in a moment.",
+      "not_found": "It no longer exists.",
+      "too_early": "Not yet: wait for what comes before it to finish and try again.",
+      "unavailable": "The orchestrator cannot answer now. Try again in a moment."
+    }
   },
   "flows": {
     "title": "Tasks",
@@ -78,6 +98,7 @@
     "alreadyQueued": "Already queued",
     "alreadyRunning": "Already running",
     "cancelRun": "Cancel the open run",
+    "cancelBody": "The engine is asked to stop the open run of “{{name}}”; steps already finished are not undone.",
     "nothingToCancel": "Nothing to cancel: no run is open",
     "pauseFlow": "Pause {{name}}",
     "resumeFlow": "Resume {{name}}",
@@ -89,7 +110,12 @@
     "pauseSelected": "Pause",
     "resumeSelected": "Resume",
     "clearSelection": "Clear the selection",
-    "details": "See the task"
+    "details": "See the task",
+    "byModule": "The {{owner}} module starts, stops and pauses its runs",
+    "byCore": "The core starts this task's runs",
+    "cannotRun": "Running needs the “orchestrator:RunWorkflow” permission",
+    "cannotPause": "Pausing needs the “orchestrator:ManageFlows” permission",
+    "cannotCancel": "Cancelling needs the “orchestrator:RunWorkflow” permission"
   },
   "pager": {
     "label": "Pages",
@@ -126,13 +152,15 @@
     "triggers": {
       "manual": "A person",
       "schedule": "A schedule"
-    }
+    },
+    "labels": "Labels",
+    "labelFilter": "Label {{label}} · clear"
   },
   "run": {
     "title": "Run",
     "subtitle": "A run and its log.",
     "cancel": "Cancel",
-    "cancelConfirm": "Cancel this run?",
+    "cancelConfirm": "Cancel the run",
     "cancelAsked": "Cancelling: the runner was asked to stop it.",
     "startedAt": "Started",
     "finishedAt": "Finished",
@@ -153,7 +181,18 @@
       "low_disk": "The runner's disk was too full"
     },
     "flow": "The task",
-    "runner": "Run by"
+    "runner": "Run by",
+    "labels": {
+      "dataset": "Table",
+      "cut": "Cut",
+      "source": "Source",
+      "kind": "Kind"
+    },
+    "labelHelp": "Show the runs with this label",
+    "cancelBody": "The engine is asked to stop this run; steps already finished are not undone.",
+    "cancelDetail": "Its state becomes cancelled once the engine confirms it; running the task again starts a new run.",
+    "cancelKeep": "Keep running",
+    "cancelling": "Cancelling…"
   },
   "flow": {
     "run": "Run",
@@ -170,6 +209,10 @@
     "stop": "Stop",
     "stopHelp_one": "Stop the open run",
     "stopHelp_other": "Stop the {{count}} open runs",
+    "stopConfirm_one": "Cancel the run",
+    "stopConfirm_other": "Cancel the {{count}} runs",
+    "stopBody_one": "The engine is asked to stop the open run of “{{name}}”; steps already finished are not undone.",
+    "stopBody_other": "The engine is asked to stop the {{count}} open runs of “{{name}}”; steps already finished are not undone.",
     "pause": "Pause",
     "pauseHelp": "Pause the task: its schedules do not fire",
     "resume": "Resume",
@@ -208,6 +251,14 @@
     "keptByCore": "Core's",
     "keptByCoreHelp": "The core keeps it: only the core changes it",
     "runOf": "Run of {{date}}",
-    "openRun": "Open on its page"
+    "openRun": "Open on its page",
+    "ownedBy": "Kept by the {{owner}} module: the module starts, stops and pauses its runs; they are not handled by hand.",
+    "waitsFor": "Waits for",
+    "waitsForHelp": "Its cut of the day waits for these tasks' cuts"
+  },
+  "confirm": {
+    "cancel": "Cancel",
+    "working": "Working…",
+    "type": "Type {{name}} to confirm"
   }
 }

@@ -20,6 +20,9 @@ pub struct CoreSchedule {
     pub id: String,
     pub spec: ScheduleSpec,
     pub enabled: bool,
+    /// The module's flow it fires on (quality decision 0118); `None`: the
+    /// core's flow.
+    pub flow: Option<crate::FlowRef>,
 }
 
 /// What the core says to run for one fire.
@@ -27,6 +30,8 @@ pub struct CoreSchedule {
 pub struct CoreFire {
     /// The chain's steps in order; empty: nothing runs for this fire.
     pub steps: Vec<ChainStep>,
+    /// What the chain is about, shown with its runs (`{}` for none).
+    pub labels: serde_json::Map<String, serde_json::Value>,
 }
 
 /// The core's schedules and fires.

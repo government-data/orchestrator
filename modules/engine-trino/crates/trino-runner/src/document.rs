@@ -38,6 +38,17 @@ fn key_literal(hex: &str) -> Option<String> {
     ok.then(|| format!("X'{hex}'"))
 }
 
+/// A secret's value as one SQL string literal: 1 to 256 of
+/// `[A-Za-z0-9+/=._-]` (an S3 access key or secret key), so it needs no
+/// quoting and cannot end the literal; `None` for anything else.
+pub(crate) fn secret_literal(value: &str) -> Option<String> {
+    let ok = (1..=256).contains(&value.len())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"+/=._-".contains(&b));
+    ok.then(|| format!("'{value}'"))
+}
+
 /// The longest document the core takes, in characters.
 const MAX_CHARS: usize = 64;
 
@@ -99,13 +110,16 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
         ctx: &RunContext,
     ) -> Result<Texts, Outcome> {
         let mut texts = self.documents(job, bundle, ctx).await?;
-        let keys: Vec<&str> = bundle
-            .placeholders
-            .iter()
-            .filter(|p| p.kind == PlaceholderType::Key)
-            .map(|p| p.name.as_str())
-            .collect();
-        if keys.is_empty() {
+        let of = |kind: PlaceholderType| -> Vec<&str> {
+            bundle
+                .placeholders
+                .iter()
+                .filter(|p| p.kind == kind)
+                .map(|p| p.name.as_str())
+                .collect()
+        };
+        let (keys, named) = (of(PlaceholderType::Key), of(PlaceholderType::Secret));
+        if keys.is_empty() && named.is_empty() {
             return Ok(texts);
         }
         let secrets = self
@@ -113,13 +127,24 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
             .credentials(job)
             .await
             .map_err(|e| core_down(ctx, &e))?;
-        let literal = secrets
-            .iter()
-            .find(|c| c.name == FINDINGS_KEY)
-            .and_then(|c| key_literal(&c.current))
-            .ok_or_else(|| Outcome::failed("findings_key_invalid"))?;
-        for n in keys {
-            texts.0.insert(n.to_string(), literal.clone());
+        if !keys.is_empty() {
+            let literal = secrets
+                .iter()
+                .find(|c| c.name == FINDINGS_KEY)
+                .and_then(|c| key_literal(&c.current))
+                .ok_or_else(|| Outcome::failed("findings_key_invalid"))?;
+            for n in keys {
+                texts.0.insert(n.to_string(), literal.clone());
+            }
+        }
+        // Each by its own name; never logged, never in a report.
+        for n in named {
+            let literal = secrets
+                .iter()
+                .find(|c| c.name == n)
+                .and_then(|c| secret_literal(&c.current))
+                .ok_or_else(|| Outcome::failed("secret_invalid"))?;
+            texts.0.insert(n.to_string(), literal);
         }
         Ok(texts)
     }
@@ -155,5 +180,77 @@ impl<C: Core, T: Trino> TrinoEngine<C, T> {
                 .map(|n| (n.to_string(), literal.clone()))
                 .collect(),
         ))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    /// The text of a one-quoted SQL literal: it starts and ends with `'`
+    /// and every `'` inside comes doubled, so it is one literal whose value
+    /// is the original.
+    pub(crate) fn unquoted(literal: &str) -> Option<String> {
+        let inner = literal.strip_prefix('\'')?.strip_suffix('\'')?;
+        let mut out = String::new();
+        let mut chars = inner.chars();
+        while let Some(c) = chars.next() {
+            if c == '\'' && chars.next() != Some('\'') {
+                return None;
+            }
+            out.push(c);
+        }
+        Some(out)
+    }
+
+    proptest! {
+        #[test]
+        fn a_document_is_one_literal_of_itself(text in "\\PC{0,70}|['\n\t{}a]{0,10}") {
+            let n = text.chars().count();
+            let valid = (1..=MAX_CHARS).contains(&n) && !text.chars().any(char::is_control);
+            let literal = Document::new(text.clone()).literal();
+            prop_assert_eq!(literal.is_some(), valid);
+            if let Some(l) = literal {
+                prop_assert_eq!(unquoted(&l), Some(text));
+            }
+        }
+
+        #[test]
+        fn the_findings_key_is_only_64_lower_hex(hex in "[0-9a-f]{64}|[0-9a-fA-F' ]{60,66}|\\PC{0,70}") {
+            let valid = hex.len() == 64
+                && hex.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b));
+            prop_assert_eq!(key_literal(&hex), valid.then(|| format!("X'{hex}'")));
+        }
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::secret_literal;
+    use proptest::prelude::*;
+
+    proptest! {
+        /// A literal is given only for a value that cannot leave it: no
+        /// quote, no backslash, no space, nothing outside the key alphabet.
+        #[test]
+        fn a_secret_literal_never_ends_early(v in "\\PC{0,40}") {
+            if let Some(l) = secret_literal(&v) {
+                prop_assert_eq!(l, format!("'{v}'"));
+                prop_assert!(!v.contains('\'') && !v.is_empty());
+                prop_assert!(v.bytes().all(|b| b.is_ascii_alphanumeric() || b"+/=._-".contains(&b)));
+            }
+        }
+    }
+
+    #[test]
+    fn keys_are_taken_quotes_are_not() {
+        assert_eq!(
+            secret_literal("AKIA0+/=_.-z").as_deref(),
+            Some("'AKIA0+/=_.-z'")
+        );
+        assert!(secret_literal("a'b").is_none());
+        assert!(secret_literal("").is_none());
+        assert!(secret_literal(&"a".repeat(257)).is_none());
     }
 }

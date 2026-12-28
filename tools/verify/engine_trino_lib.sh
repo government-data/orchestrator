@@ -11,8 +11,14 @@
 # sources this file from the repository's root.
 
 : "${P:?set P to qo-verify-<name> before sourcing}"
-TRINO_IMAGE=${TRINO_IMAGE:-trinodb/trino:484@sha256:2704eb53935af5e582d63d6033e9bf99d20c325e9b0e30b1016ef59a4773979f}
-RUSTFS_IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c}
+# The platform's Trino (images/trino: 484 with its plugins only), built here
+# unless TRINO_IMAGE names another.
+if [ -z "${TRINO_IMAGE:-}" ]; then
+  TRINO_IMAGE=qo-verify-trino:local
+  docker build -q -t "$TRINO_IMAGE" "$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/images/trino" >/dev/null ||
+    exit 1
+fi
+RUSTFS_IMAGE=${RUSTFS_IMAGE:-docker.io/rustfs/rustfs:1.1.0@sha256:2b7ab5b97481d4670de29826b09999ec809ad94e1825cec39642023477742620}
 WAREHOUSE=${WAREHOUSE:-qo-verify-warehouse}
 MODULE=$PWD/modules/engine-trino
 FAILED=0

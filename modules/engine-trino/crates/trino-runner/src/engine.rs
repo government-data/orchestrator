@@ -31,7 +31,7 @@ use crate::tokens::Tokens;
 /// person's lookup by a typed document (rulings 81, 85 and 102), and
 /// `install`, gold's install as `qd-admin` (ruling of 2026-12-01 on gap B),
 /// and `domains`, a cut's e-mail domains checked by DNS (core decision 0097).
-pub const KINDS: [&str; 22] = [
+pub const KINDS: [&str; 23] = [
     "catalog",
     "install",
     "tables",
@@ -49,12 +49,15 @@ pub const KINDS: [&str; 22] = [
     // A campaign's numbers at a cut already evaluated (quality decision
     // 0098, point 8): gold written as the rules user, read back as report.
     "campaign_progress",
+    // A dataset's own dashboard row in gold (quality decision 0111, point
+    // 5), written as the rules user.
+    "dataset_dashboard",
     "maintain",
     "reindex",
     "query",
     "entity_key",
     "domains",
-    // The advisors' directory read for the core (core decision 0098,
+    // The owners' directory read (quality decision 0112; core decision 0098,
     // ruling 8): values reads as its own user, `job_directory_<d>`.
     "directory",
     // A source's fingerprint per day before an incremental extract

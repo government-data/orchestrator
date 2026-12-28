@@ -1,12 +1,13 @@
 //! What people read of runs (decision 0011, step 6), behind
-//! `orchestrator:ViewFlows`: a run is shown without its parameters or who
+//! `orchestrator:ViewFlows` and, for a module's guarded flow, its
+//! permission ([`crate::people_sight`]: else as if it did not exist): a run is shown without its parameters or who
 //! started it, and its log is the run's technical log, as its runner sent
 //! it.
 //!
 //! | Call                          | Does                                       |
 //! | ----------------------------- | ------------------------------------------ |
-//! | `GET /api/v1/runs`            | a page of runs, newest first, with filters |
-//! | `GET /api/v1/runs/{id}`       | one run                                    |
+//! | `GET /api/v1/runs`            | a page of runs, newest first, with filters (`label=name:value` among them) |
+//! | `GET /api/v1/runs/{id}`       | one run, with `may` (what the person may do with it) |
 //! | `GET /api/v1/runs/{id}/logs`  | a run's log lines after `after`, in order  |
 
 use std::sync::Arc;
@@ -24,8 +25,9 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::people_http::{error, failed, Shared};
-use crate::people_views::one;
-use crate::{Clock, PeopleState, VIEW_FLOWS};
+use crate::people_sight::{allow_seeing, Sight};
+use crate::people_views::{not_found, one};
+use crate::{Clock, PeopleState, RUN_WORKFLOW, VIEW_FLOWS};
 
 /// Runs on a page by default, and at most.
 const PAGE: u32 = 50;
@@ -51,7 +53,8 @@ pub(crate) fn run_json(r: &RunView) -> Value {
         "queued_at": r.queued_at, "started_at": r.started_at, "finished_at": r.finished_at,
         "runner": r.runner, "progress_fraction": r.progress_fraction,
         "cancel_requested": r.cancel_requested, "interruption": r.interruption,
-        "error_class": r.error_class, "counts": r.counts,
+        "error_class": r.error_class, "counts": r.counts, "labels": r.labels,
+        "owner": r.flow_owner,
     })
 }
 
@@ -63,14 +66,20 @@ struct RunsQuery {
     engine: Option<String>,
     from: Option<DateTime<Utc>>,
     to: Option<DateTime<Utc>>,
+    /// `name:value`, a label of the run's chain.
+    label: Option<String>,
     limit: Option<u32>,
     offset: Option<u32>,
 }
 
 impl RunsQuery {
-    fn filter(self) -> Result<RunFilter, String> {
+    fn filter(self, sight: &Sight) -> Result<RunFilter, String> {
         let state = match self.state.as_deref() {
             Some(raw) => Some(RunState::parse(raw).map_err(|_| "state: not a run's state")?),
+            None => None,
+        };
+        let label = match self.label.as_deref() {
+            Some(raw) => Some(label_filter(raw)?),
             None => None,
         };
         let limit = self.limit.unwrap_or(PAGE);
@@ -84,10 +93,23 @@ impl RunsQuery {
             engine: self.engine,
             from: self.from,
             to: self.to,
+            label,
+            hidden_folders: sight.hidden_folders(),
+            hidden_flows: sight.hidden_flows(),
             limit,
             offset: self.offset.unwrap_or(0),
         })
     }
+}
+
+/// A label filter, `name:value`: the name a label's (see
+/// [`crate::core_chains`]), the value 1 to 200 bytes.
+fn label_filter(raw: &str) -> Result<(String, String), String> {
+    let (name, value) = raw.split_once(':').ok_or("label: name:value")?;
+    if !crate::core_chains::is_label_name(name) || value.is_empty() || value.len() > 200 {
+        return Err("label: name:value".into());
+    }
+    Ok((name.to_owned(), value.to_owned()))
 }
 
 async fn runs<C: Clock>(
@@ -95,13 +117,14 @@ async fn runs<C: Clock>(
     headers: HeaderMap,
     query: Result<Query<RunsQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a runs query");
     };
-    let filter = match q.filter() {
+    let filter = match q.filter(&sight) {
         Ok(filter) => filter,
         Err(why) => return error(StatusCode::BAD_REQUEST, &why),
     };
@@ -119,12 +142,44 @@ async fn run<C: Clock>(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
-    }
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
     one(s.port.store.run_view(&id).await, "run", |run| {
-        Json(run_json(&run)).into_response()
+        if sight.flow(&run.flow_id, &run.folder_id) {
+            let mut body = run_json(&run);
+            may_json(&mut body, &sight);
+            Json(body).into_response()
+        } else {
+            not_found("run")
+        }
     })
+}
+
+/// What the person may do with one run, so its page offers only that:
+/// `may.cancel` (`orchestrator:RunWorkflow`, not a module's run: its
+/// module starts and stops those), as the cancel call decides (403/409
+/// otherwise) and as a flow's `may.cancel`.
+fn may_json(run: &mut Value, sight: &Sight) {
+    let module = run["owner"].is_string();
+    run["may"] = json!({ "cancel": !module && sight.holds(RUN_WORKFLOW) });
+}
+
+/// Why the run `id` is not shown to whoever sees `sight`, if it is not:
+/// it does not exist, or its flow is hidden (404 alike).
+pub(crate) async fn unseen_run<C: Clock>(
+    s: &PeopleState<C>,
+    sight: &Sight,
+    id: &str,
+) -> Option<Response> {
+    match s.port.store.run_view(id).await {
+        Ok(Some(run)) if sight.flow(&run.flow_id, &run.folder_id) => None,
+        Ok(Some(_) | None) | Err(orchestrator_postgres::StoreError::Invalid(_)) => {
+            Some(not_found("run"))
+        }
+        Err(e) => Some(failed(&e)),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,8 +194,12 @@ async fn logs<C: Clock>(
     Path(id): Path<String>,
     query: Result<Query<LogsQuery>, QueryRejection>,
 ) -> Response {
-    if let Err(refused) = s.people.allow(&headers, VIEW_FLOWS).await {
-        return refused.into_response();
+    let sight = match allow_seeing(&s, &headers, VIEW_FLOWS).await {
+        Ok((_, sight)) => sight,
+        Err(refused) => return *refused,
+    };
+    if let Some(unseen) = unseen_run(&s, &sight, &id).await {
+        return unseen;
     }
     let Ok(Query(q)) = query else {
         return error(StatusCode::BAD_REQUEST, "not a logs query");

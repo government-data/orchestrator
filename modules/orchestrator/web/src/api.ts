@@ -13,9 +13,27 @@ export class ApiError extends Error {
   constructor(
     readonly status: number,
     message: string,
+    /** The refusal's code (`run_ended`, `module_task`…), if it sent one. */
+    readonly code?: string,
+    /** The server's own words (English), if it sent any. */
+    readonly said?: string,
+    /** The answer's `X-Request-Id`, which the installation's logs name. */
+    readonly requestId?: string,
   ) {
     super(message);
   }
+}
+
+/** The refusal an answer that is not ok carries: `{"error", "message"}`. */
+export function refusalOf(status: number, body: unknown, requestId?: string | null): ApiError {
+  const o = (body && typeof body === "object" ? body : {}) as { error?: unknown; message?: unknown };
+  const text = (v: unknown) => (typeof v === "string" && v.trim() !== "" ? v.trim() : undefined);
+  const error = text(o.error);
+  const message = text(o.message);
+  // An older server sent its words as `error`: a code is lower snake case.
+  const code = error && /^[a-z0-9_]+$/.test(error) ? error : undefined;
+  const said = message ?? (code ? undefined : error);
+  return new ApiError(status, code ?? said ?? `HTTP ${status}`, code, said, requestId ?? undefined);
 }
 
 /** A query string of the values set (empty and undefined left out). */
@@ -44,12 +62,16 @@ export async function call<T>(method: string, path: string, body?: unknown): Pro
     return signIn();
   }
   const text = await res.text();
-  const json = text ? (JSON.parse(text) as unknown) : null;
   if (!res.ok) {
-    const why = (json as { error?: unknown } | null)?.error;
-    throw new ApiError(res.status, typeof why === "string" ? why : `HTTP ${res.status}`);
+    let body: unknown = null;
+    try {
+      body = text ? (JSON.parse(text) as unknown) : null;
+    } catch {
+      // Not JSON (a proxy's page): said by its status.
+    }
+    throw refusalOf(res.status, body, res.headers.get("x-request-id"));
   }
-  return json as T;
+  return (text ? JSON.parse(text) : null) as T;
 }
 
 export interface Folder {
@@ -74,6 +96,22 @@ export interface Flow {
   enabled: boolean;
   /** What the list shows of it besides the flow (only in the list). */
   summary?: FlowSummary | null;
+  /** The module that keeps it and starts its runs; `null`: a person's. */
+  owner?: string | null;
+  /** The tasks whose runs of the day it waits for. */
+  waits_for?: { id: string; name: string }[];
+  /** The core's own flow (retired: the core starts its runs). */
+  core?: boolean;
+  /** What the person may do with it now (their permissions and what the
+   * flow allows); absent from an older server. */
+  may?: FlowMay;
+}
+
+/** What a person may do with a flow. */
+export interface FlowMay {
+  run: boolean;
+  cancel: boolean;
+  pause: boolean;
 }
 
 /** A flow's runs, schedules and last deploy, for the list. */
@@ -131,6 +169,13 @@ export interface Run {
   interruption: string | null;
   error_class: string | null;
   counts: Record<string, unknown> | null;
+  /** What its module says it is about (`dataset`, `cut`…). */
+  labels?: Record<string, string>;
+  /** The module that keeps its flow, which starts and stops its runs. */
+  owner?: string | null;
+  /** What the person may do with it (one run's page only; absent from a
+   * page of runs and from an older server). */
+  may?: { cancel: boolean };
 }
 
 export interface RunFilter {
@@ -139,6 +184,8 @@ export interface RunFilter {
   state?: string;
   from?: string;
   to?: string;
+  /** `name:value`, a label of its chain. */
+  label?: string;
   limit: number;
   offset: number;
 }

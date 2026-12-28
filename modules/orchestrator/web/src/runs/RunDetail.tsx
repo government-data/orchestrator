@@ -3,8 +3,9 @@ import { createResource, createSignal, For, onCleanup, Show, type JSX } from "so
 import { api, type Run } from "../api";
 import { formatDateTime, t } from "../i18n";
 import { Page, Problem } from "../shell/common";
+import { confirmAction } from "../shell/Confirm";
 import { RunLog } from "./RunLog";
-import { durationText, isOpen, runSeconds } from "./runs";
+import { durationText, isOpen, runCancel, runSeconds } from "./runs";
 import { StateBadge } from "./StateBadge";
 
 const fact = (label: string, value: () => JSX.Element) => (
@@ -41,6 +42,15 @@ export const RunFacts = (props: { run: Run }) => {
           r().interruption ? t(`run.interruptions.${r().interruption}`, { defaultValue: r().interruption }) : "",
         )}
         {fact(t("run.errorClass"), () => r().error_class)}
+        <For each={Object.entries(r().labels ?? {})}>
+          {([k, v]) =>
+            fact(t(`run.labels.${k}`, { defaultValue: k }), () => (
+              <A class="link" href={`/runs?label=${encodeURIComponent(`${k}:${v}`)}`} title={t("run.labelHelp")}>
+                {v}
+              </A>
+            ))
+          }
+        </For>
         <For each={Object.entries(r().counts ?? {})}>{([k, v]) => fact(k, () => String(v))}</For>
       </dl>
       <Show when={r().retry_of}>
@@ -67,18 +77,23 @@ export const RunDetail = () => {
   }, 3_000);
   onCleanup(() => clearInterval(timer));
 
+  // Asked in the confirmation dialog, which sends the cancel and says
+  // there why it was refused.
   const cancel = async () => {
-    if (!confirm(t("run.cancelConfirm"))) return;
     setCancelling(true);
-    try {
-      await api.cancel(params.id);
-      setCancelError(undefined);
-      await refetch();
-    } catch (e) {
-      setCancelError(e);
-    } finally {
-      setCancelling(false);
-    }
+    const ok = await confirmAction({
+      title: t("run.cancelConfirm"),
+      message: t("run.cancelBody"),
+      details: [t("run.cancelDetail")],
+      confirmLabel: t("run.cancelConfirm"),
+      cancelLabel: t("run.cancelKeep"),
+      pendingLabel: t("run.cancelling"),
+      run: () => api.cancel(params.id),
+    });
+    setCancelling(false);
+    if (!ok) return;
+    setCancelError(undefined);
+    await refetch();
   };
 
   return (
@@ -87,10 +102,25 @@ export const RunDetail = () => {
       subtitle={t("run.subtitle")}
       back={run.latest && { href: `/flows/${run.latest.flow_id}`, label: t("run.flow") }}
       actions={
-        <Show when={run.latest && isOpen(run.latest.state) && !run.latest.cancel_requested}>
-          <button type="button" class="btn btn--danger btn--sm" disabled={cancelling()} onClick={() => void cancel()}>
-            {t("run.cancel")}
-          </button>
+        <Show when={run.latest && runCancel(run.latest)} keyed>
+          {(offer) => (
+            <Show when={offer !== "hidden"}>
+              <button
+                type="button"
+                class="btn btn--danger btn--sm"
+                disabled={cancelling() || offer === "refused"}
+                title={offer === "refused" ? t("flows.cannotCancel") : t("run.cancelConfirm")}
+                onClick={() => void cancel()}
+              >
+                {t("run.cancel")}
+              </button>
+              <Show when={offer === "refused"}>
+                <span class="muted" style={{ "font-size": "12px", "align-self": "center" }}>
+                  {t("flows.cannotCancel")}
+                </span>
+              </Show>
+            </Show>
+          )}
         </Show>
       }
     >

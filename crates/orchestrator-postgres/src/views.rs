@@ -21,6 +21,11 @@ pub struct RunFilter {
     pub from: Option<DateTime<Utc>>,
     /// Queued before.
     pub to: Option<DateTime<Utc>>,
+    /// A label its chain carries: name and value.
+    pub label: Option<(String, String)>,
+    /// Folders and flows the caller may not see: their runs are left out.
+    pub hidden_folders: Vec<String>,
+    pub hidden_flows: Vec<String>,
     pub limit: u32,
     pub offset: u32,
 }
@@ -31,6 +36,8 @@ pub struct RunView {
     pub id: String,
     pub flow_id: String,
     pub flow_name: String,
+    /// The module that keeps its flow (quality decision 0118), if one does.
+    pub flow_owner: Option<String>,
     pub folder_id: String,
     pub engine: String,
     pub line: String,
@@ -53,6 +60,8 @@ pub struct RunView {
     pub error_class: Option<String>,
     /// Named counts, as the runner reported them.
     pub counts: Value,
+    /// Its chain's labels, as its module gave them (`{}` for none).
+    pub labels: Value,
 }
 
 /// A page of runs, and how many match in all.
@@ -71,19 +80,23 @@ pub struct RunLogLine {
     pub logged_at: DateTime<Utc>,
 }
 
-const RUN_COLUMNS: &str = "r.id::text, r.flow_id::text, f.name AS flow_name,
+const RUN_COLUMNS: &str = "r.id::text, r.flow_id::text, f.name AS flow_name, f.owner AS flow_owner,
     f.folder_id::text, r.engine, r.line, r.kind, r.cluster, r.state, r.trigger,
     r.schedule_id::text, r.chain_id::text, r.attempt, r.retry_of::text, r.queued_at,
     r.started_at, r.finished_at, r.runner, r.progress_fraction, r.cancel_requested,
-    r.interruption, r.error_class, r.counts";
+    r.interruption, r.error_class, r.counts, COALESCE(c.labels, '{}') AS labels";
 
 const RUN_FILTER: &str = "FROM runs r JOIN flows f ON f.id = r.flow_id
+    LEFT JOIN chains c ON c.id = r.chain_id
     WHERE ($1::uuid IS NULL OR r.flow_id = $1::uuid)
       AND ($2::uuid IS NULL OR f.folder_id = $2::uuid)
       AND ($3::text IS NULL OR r.state = $3)
       AND ($4::text IS NULL OR r.engine = $4)
       AND ($5::timestamptz IS NULL OR r.queued_at >= $5)
-      AND ($6::timestamptz IS NULL OR r.queued_at < $6)";
+      AND ($6::timestamptz IS NULL OR r.queued_at < $6)
+      AND ($7::text IS NULL OR c.labels @> jsonb_build_object($7::text, $8::text))
+      AND f.folder_id::text <> ALL($9::text[])
+      AND r.flow_id::text <> ALL($10::text[])";
 
 fn run_view(r: &PgRow) -> Result<RunView, StoreError> {
     let state: String = r.try_get("state")?;
@@ -92,6 +105,7 @@ fn run_view(r: &PgRow) -> Result<RunView, StoreError> {
         id: r.try_get("id")?,
         flow_id: r.try_get("flow_id")?,
         flow_name: r.try_get("flow_name")?,
+        flow_owner: r.try_get("flow_owner")?,
         folder_id: r.try_get("folder_id")?,
         engine: r.try_get("engine")?,
         line: r.try_get("line")?,
@@ -112,6 +126,7 @@ fn run_view(r: &PgRow) -> Result<RunView, StoreError> {
         interruption: r.try_get("interruption")?,
         error_class: r.try_get("error_class")?,
         counts: r.try_get("counts")?,
+        labels: r.try_get("labels")?,
     })
 }
 
@@ -144,11 +159,15 @@ impl PgStore {
             .bind(&f.engine)
             .bind(f.from)
             .bind(f.to)
+            .bind(f.label.as_ref().map(|l| l.0.as_str()))
+            .bind(f.label.as_ref().map(|l| l.1.as_str()))
+            .bind(&f.hidden_folders)
+            .bind(&f.hidden_flows)
             .fetch_one(&self.pool)
             .await?;
         let sql = format!(
             "SELECT {RUN_COLUMNS} {RUN_FILTER}
-              ORDER BY r.queued_at DESC, r.id LIMIT $7 OFFSET $8"
+              ORDER BY r.queued_at DESC, r.id LIMIT $11 OFFSET $12"
         );
         let rows = sqlx::query(&sql)
             .bind(&f.flow_id)
@@ -157,6 +176,10 @@ impl PgStore {
             .bind(&f.engine)
             .bind(f.from)
             .bind(f.to)
+            .bind(f.label.as_ref().map(|l| l.0.as_str()))
+            .bind(f.label.as_ref().map(|l| l.1.as_str()))
+            .bind(&f.hidden_folders)
+            .bind(&f.hidden_flows)
             .bind(i64::from(f.limit))
             .bind(i64::from(f.offset))
             .fetch_all(&self.pool)
@@ -174,7 +197,7 @@ impl PgStore {
         }
         let sql = format!(
             "SELECT {RUN_COLUMNS} FROM runs r JOIN flows f ON f.id = r.flow_id
-              WHERE r.id = $1::uuid"
+              LEFT JOIN chains c ON c.id = r.chain_id WHERE r.id = $1::uuid"
         );
         let row = sqlx::query(&sql)
             .bind(id)

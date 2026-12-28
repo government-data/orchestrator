@@ -1,4 +1,4 @@
-import type { Flow, Folder } from "../api";
+import type { Flow, FlowMay, Folder } from "../api";
 
 /** Folds case and accents: «Informe» finds «informé». */
 export const fold = (s: string) =>
@@ -109,3 +109,26 @@ export const versionText = (flow: Flow): string | null => {
   const d = flow.summary?.deployed;
   return d?.version || d?.sha256?.slice(0, 12) || null;
 };
+
+/** What the person may do with a flow: the server's word, or (an older
+ * server) what the flow allows. */
+export const flowMay = (flow: Flow): FlowMay =>
+  flow.may ?? {
+    run: flow.enabled && !flow.owner && !flow.core,
+    cancel: !flow.owner,
+    pause: !flow.owner && !flow.core,
+  };
+
+/** Why an action of a flow is not offered: the module or the core keeps
+ * it, else the person lacks the permission; `null` when it is offered. The
+ * keys name texts of `flows`. */
+export function whyNot(
+  flow: Flow,
+  what: keyof FlowMay,
+): { key: "byModule" | "byCore" | "cannotRun" | "cannotCancel" | "cannotPause"; owner?: string } | null {
+  if (flowMay(flow)[what]) return null;
+  if (flow.owner) return { key: "byModule", owner: flow.owner };
+  if (flow.core && what !== "cancel") return { key: "byCore" };
+  if (what === "run" && !flow.enabled) return null;
+  return { key: what === "run" ? "cannotRun" : what === "cancel" ? "cannotCancel" : "cannotPause" };
+}

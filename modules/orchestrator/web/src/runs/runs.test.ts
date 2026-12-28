@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Run } from "../api";
-import { appendLines, dayStart, isOpen, pageSlice, runSeconds, stateBadge } from "./runs";
+import { appendLines, dayStart, isOpen, pageSlice, runCancel, runSeconds, stateBadge } from "./runs";
 
 const run = (over: Partial<Run>): Run =>
   ({
@@ -21,6 +21,15 @@ describe("runs", () => {
     expect(stateBadge("timed_out")).toBe("badge--warn");
     expect(stateBadge("succeeded")).toBe("badge--good");
     expect(stateBadge("cancelled")).toBe("badge--warn");
+  });
+
+  it("offers Cancel only on an open run the person may cancel", () => {
+    expect(runCancel(run({ may: { cancel: true } }))).toBe("offered");
+    expect(runCancel(run({}))).toBe("offered");
+    expect(runCancel(run({ state: "queued", may: { cancel: false } }))).toBe("refused");
+    expect(runCancel(run({ state: "succeeded", may: { cancel: true } }))).toBe("hidden");
+    expect(runCancel(run({ cancel_requested: true, may: { cancel: true } }))).toBe("hidden");
+    expect(runCancel(run({ owner: "quality", may: { cancel: false } }))).toBe("hidden");
   });
 
   it("counts how long a run ran, or runs until now", () => {

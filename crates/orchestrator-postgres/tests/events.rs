@@ -125,7 +125,9 @@ fn chain(flow: &str, origin: &str, now: DateTime<Utc>) -> NewChain {
             kind: "extract".into(),
             parameters: json!({"dataset": "sales"}),
             setup: None,
+            engine: None,
         }],
+        labels: json!({}),
         now,
     }
 }

@@ -163,3 +163,34 @@ fn a_recurrent_window_opens_with_its_cron() {
         .validate(&Calendar, at("2026-10-25T00:00:00Z"))
         .is_err());
 }
+
+#[test]
+fn overlapping_occurrences_keep_a_window_open_until_the_last_ends() {
+    // Every 30 minutes, for an hour: at 10:45 the 10:00 and 10:30 ones are
+    // open, so until 11:30; at 11:00 exactly the 10:00 one has closed but
+    // 10:30 and 11:00 are open, so until 12:00.
+    let w = WindowTime::Recurrent {
+        cron: "*/30 * * * *".into(),
+        timezone: "UTC".into(),
+        duration_minutes: 60,
+    };
+    assert_eq!(
+        w.open_until(&Calendar, at("2026-10-26T10:45:00Z")),
+        Some(at("2026-10-26T11:30:00Z"))
+    );
+    assert_eq!(
+        w.open_until(&Calendar, at("2026-10-26T11:00:00Z")),
+        Some(at("2026-10-26T12:00:00Z"))
+    );
+    // Hourly for an hour: at a fire's instant the one before closes and
+    // this one opens.
+    let hourly = WindowTime::Recurrent {
+        cron: "0 * * * *".into(),
+        timezone: "UTC".into(),
+        duration_minutes: 60,
+    };
+    assert_eq!(
+        hourly.open_until(&Calendar, at("2026-10-26T11:00:00Z")),
+        Some(at("2026-10-26T12:00:00Z"))
+    );
+}

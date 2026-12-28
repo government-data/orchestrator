@@ -74,23 +74,36 @@ fn grants_become_table_rules_with_row_filters() {
     let (doc, _) = document(&core(), &[]);
     let t = tables(&doc);
     let rules = &t[position(&t, "job_rules_loans", ".*")];
-    assert_eq!(rules["catalog"], "lake");
+    assert_eq!(rules["catalog"], "lake_qd_lake");
     assert_eq!(rules["schema"], "quality_gold");
     assert_eq!(rules["privileges"], json!(["INSERT", "DELETE"]));
     assert_eq!(rules["filter"], "dataset IN ('loans')");
     assert!(rules.get("OWNERSHIP").is_none());
     let ana = &t[position(&t, ANA, ".*")];
-    assert_eq!(ana["catalog"], "gold");
+    assert_eq!(ana["catalog"], "gold_qd_lake");
     assert_eq!(ana["filter"], "dataset IN ('loans', 'savings')");
     let nobody = &t[position(&t, "person-00000000-0000-4000-8000-00000000000b", ".*")];
     assert_eq!(nobody["filter"], "false", "no dataset: no row");
     let maint = &t[position(&t, "job_maint_loans", ".*")];
-    assert_eq!(maint["catalog"], "lake_maint");
+    assert_eq!(maint["catalog"], "lake_maint_qd_lake");
     let source = &t[position(&t, "job_source_crm", ".*")];
     assert_eq!(source["catalog"], "src_crm");
     assert!(source.get("schema").is_none());
-    let superset = t.iter().find(|r| r["user"] == "bi-superset").unwrap();
-    assert_eq!(superset["filter"], "false");
+    // bi-superset reads every row of which datasets have their own
+    // dashboard (quality decision 0111) and no row of the rest of gold.
+    let own = position(&t, "bi-superset", "(v_)?dataset_dashboards");
+    assert_eq!(t[own]["catalog"], "gold_[a-z0-9_]+");
+    assert_eq!(t[own]["schema"], "quality_gold");
+    assert!(t[own].get("filter").is_none());
+    let rest = t
+        .iter()
+        .position(|r| r["user"] == "bi-superset" && r.get("table").is_none())
+        .unwrap();
+    assert!(
+        own < rest,
+        "the dashboards' rule first: Trino takes the first match"
+    );
+    assert_eq!(t[rest]["filter"], "false");
 }
 
 #[test]
@@ -103,9 +116,12 @@ fn catalogs_queries_sessions_functions_and_procedures() {
             .find(|r| r["user"] == user && r["catalog"] == catalog)
             .map(|r| r["allow"].clone())
     };
-    assert_eq!(access("job_rules_loans", "lake"), Some(json!("all")));
-    assert_eq!(access(ANA, "gold"), Some(json!("read-only")));
-    assert_eq!(access(ANA, "lake"), None);
+    assert_eq!(
+        access("job_rules_loans", "lake_qd_lake"),
+        Some(json!("all"))
+    );
+    assert_eq!(access(ANA, "gold_qd_lake"), Some(json!("read-only")));
+    assert_eq!(access(ANA, "lake_qd_lake"), None);
     assert_eq!(catalogs.last().unwrap(), &json!({"allow": "none"}));
     assert_eq!(
         access("job_catalog", "src_[a-z0-9_]+"),
@@ -151,7 +167,7 @@ fn a_source_user_runs_its_own_catalogs_system_query_and_an_extract_user_its_sour
         // `fingerprint` job (quality decision 0109); not another schema's.
         {"subject": "job_extract_loans", "namespace": "src_crm.*", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": "job_extract_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
+        {"subject": "job_extract_loans", "namespace": "lake_qd_lake.loans_bronze", "tables": ["*"],
          "privileges": ["SELECT"]}
     ])));
     let (doc, invalid) = document(&gs, &[]);
@@ -241,7 +257,7 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
          "privileges": ["SELECT", "INSERT", "DELETE"]},
         {"subject": "job_maint_loans", "namespace": "savings_bronze", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": "job_maint_loans", "namespace": "lake.loans_bronze", "tables": ["*"],
+        {"subject": "job_maint_loans", "namespace": "lake_qd_lake.loans_bronze", "tables": ["*"],
          "privileges": ["SELECT"]},
         {"subject": "job_maint_loans", "namespace": "quality_gold", "tables": ["*"],
          "privileges": ["SELECT", "DELETE"]},
@@ -261,19 +277,19 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
     };
     let owner = json!(["SELECT", "INSERT", "DELETE", "OWNERSHIP"]);
     assert_eq!(
-        privileges("job_maint_loans", "lake_maint", "loans_bronze"),
+        privileges("job_maint_loans", "lake_maint_qd_lake", "loans_bronze"),
         owner
     );
     assert_eq!(
-        privileges("job_maint_loans", "lake_maint", "loans_silver"),
+        privileges("job_maint_loans", "lake_maint_qd_lake", "loans_silver"),
         owner
     );
     let not_own = [
-        ("job_maint_loans", "lake_maint", "savings_bronze"),
-        ("job_maint_loans", "lake", "loans_bronze"),
-        ("job_maint_loans", "lake_maint", "quality_gold"),
-        ("job_maint_gold", "lake_maint", "quality_gold"),
-        ("job_extract_loans", "lake", "loans_bronze"),
+        ("job_maint_loans", "lake_maint_qd_lake", "savings_bronze"),
+        ("job_maint_loans", "lake_qd_lake", "loans_bronze"),
+        ("job_maint_loans", "lake_maint_qd_lake", "quality_gold"),
+        ("job_maint_gold", "lake_maint_qd_lake", "quality_gold"),
+        ("job_extract_loans", "lake_qd_lake", "loans_bronze"),
     ];
     for (user, catalog, schema) in not_own {
         let p = privileges(user, catalog, schema);
@@ -287,9 +303,10 @@ fn a_maintenance_user_owns_the_tables_of_its_own_bronze_and_silver() {
         doc["schemas"],
         json!([
             {"user": "qd-admin", "owner": true},
-            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_bronze",
+            {"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "owner": true},
+            {"user": "job_maint_loans", "catalog": "lake_maint_qd_lake", "schema": "loans_bronze",
              "owner": true},
-            {"user": "job_maint_loans", "catalog": "lake_maint", "schema": "loans_silver",
+            {"user": "job_maint_loans", "catalog": "lake_maint_qd_lake", "schema": "loans_silver",
              "owner": true},
             {"owner": false}
         ])
@@ -319,7 +336,7 @@ fn a_console_or_lookup_run_user_is_taken_only_by_its_run_name() {
     let t = tables(&doc);
     let on = |user: String, schema: &str| {
         t.iter()
-            .any(|r| r["user"] == user && r["catalog"] == "lake" && r["schema"] == schema)
+            .any(|r| r["user"] == user && r["catalog"] == "lake_qd_lake" && r["schema"] == schema)
     };
     assert!(on(format!("job_console_{run}"), "loans_silver"));
     assert!(on(format!("job_console_{run}"), "quality_gold"));
@@ -346,7 +363,7 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
         .expect("a silver rule");
     assert_eq!(
         silver,
-        &json!({"user": ANA, "catalog": "gold", "schema": "loans_silver", "table": ".*",
+        &json!({"user": ANA, "catalog": "gold_qd_lake", "schema": "loans_silver", "table": ".*",
             "privileges": ["SELECT"]})
     );
     let gold = t
@@ -363,15 +380,15 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
     let ana: Vec<&Value> = catalogs.iter().filter(|r| r["user"] == ANA).collect();
     assert_eq!(
         ana,
-        [&json!({"user": ANA, "catalog": "gold", "allow": "read-only"})]
+        [&json!({"user": ANA, "catalog": "gold_qd_lake", "allow": "read-only"})]
     );
 
     let refused = grants(json!([
         {"subject": ANA, "namespace": "loans_bronze", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "_silver", "tables": ["*"], "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "lake.loans_silver", "tables": ["*"],
+        {"subject": ANA, "namespace": "lake_qd_lake.loans_silver", "tables": ["*"],
          "privileges": ["SELECT"]},
-        {"subject": ANA, "namespace": "lake_maint.loans_silver", "tables": ["*"],
+        {"subject": ANA, "namespace": "lake_maint_qd_lake.loans_silver", "tables": ["*"],
          "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "src_crm.*", "tables": ["*"], "privileges": ["SELECT"]},
         {"subject": ANA, "namespace": "src_crm.dbo", "tables": ["*"], "privileges": ["SELECT"]},
@@ -387,7 +404,8 @@ fn a_person_reads_the_silver_the_core_grants_and_nothing_else() {
     assert!(!catalogs.iter().any(|r| r["user"] == ANA));
 }
 
-/// Core decision 0098, ruling 8: the advisors' directory step's own user
+/// Core decision 0098, ruling 8 (quality decision 0112: the owners'
+/// directory, the advisors' before): the directory step's own user
 /// reads its dataset's table; its grant is kept like any job user's.
 #[test]
 fn the_directory_steps_user_gets_its_table() {
@@ -403,4 +421,205 @@ fn the_directory_steps_user_gets_its_table() {
     assert_eq!(r["schema"], "advisors_silver");
     assert_eq!(r["privileges"], json!(["SELECT"]));
     assert!(!t.iter().any(|r| r["user"] == "job_directory_Advisors"));
+}
+
+const CONSOLE: &str = "job_console_r0b9c6a1e000040008000000000000091";
+
+#[test]
+fn a_masked_grant_carries_column_masks_and_refuses_other_metadata() {
+    let core = grants(json!([
+        {"subject": CONSOLE, "namespace": "loans_silver", "tables": ["*"],
+         "privileges": ["SELECT"], "masked": [
+            {"column": "Documento", "type": "varchar"},
+            {"column": "nombre", "type": "varchar(20)"},
+            {"column": "monto", "type": "double"},
+            {"column": "odd\"name", "type": "varchar"},
+            {"column": "fecha"},
+            {"column": "DOCUMENTO"}
+         ]},
+        {"subject": CONSOLE, "namespace": "savings_silver", "tables": ["*"],
+         "privileges": ["SELECT"]}
+    ]));
+    let (doc, invalid) = document(&core, &[]);
+    assert!(invalid.is_empty(), "{invalid:?}");
+    let t = tables(&doc);
+    let rule = t
+        .iter()
+        .find(|r| r["user"] == CONSOLE && r["schema"] == "loans_silver" && r["table"] == ".*")
+        .unwrap();
+    let cols = rule["columns"].as_array().unwrap();
+    assert_eq!(cols.len(), 5, "a column named twice is kept once");
+    assert_eq!(cols[0]["name"], "documento", "Trino's names are lower case");
+    assert_eq!(
+        cols[0]["mask"],
+        "CAST(CASE WHEN \"documento\" IS NULL THEN NULL WHEN length(\"documento\") > 4 \
+         THEN '••••' || substr(\"documento\", -4) ELSE '••••' END AS varchar)"
+    );
+    assert!(cols[1]["mask"]
+        .as_str()
+        .unwrap()
+        .ends_with("AS varchar(20))"));
+    assert_eq!(cols[2]["mask"], "NULL", "a number is hidden whole");
+    assert!(cols[3]["mask"]
+        .as_str()
+        .unwrap()
+        .contains("\"odd\"\"name\""));
+    assert_eq!(cols[4]["mask"], "NULL", "an unknown type is hidden whole");
+    // Its schema's metadata tables refused just before, `$refs` granted
+    // to every job user earlier still.
+    let refused = position(&t, CONSOLE, ".*[$].*");
+    let granted = t.iter().position(|r| std::ptr::eq(r, rule)).unwrap();
+    assert_eq!(refused + 1, granted);
+    assert_eq!(t[refused]["schema"], "loans_silver");
+    assert_eq!(t[refused]["privileges"], json!([]));
+    assert!(t[refused].get("columns").is_none());
+    assert!(position(&t, "job_[a-z0-9_]+", ".*[$]refs") < refused);
+    // A grant with no mask has neither.
+    let plain = t
+        .iter()
+        .filter(|r| r["schema"] == "savings_silver")
+        .collect::<Vec<_>>();
+    assert_eq!(plain.len(), 1);
+    assert!(plain[0].get("columns").is_none());
+}
+
+#[test]
+fn a_mask_that_could_change_a_rule_is_left_out() {
+    let bad = [
+        json!({"column": "", "type": "varchar"}),
+        json!({"column": "a\nb", "type": "varchar"}),
+        json!({"column": "a", "type": "varchar); DROP"}),
+        json!({"column": "a", "type": "VARCHAR"}),
+    ];
+    for m in bad {
+        let g = grants(json!([{"subject": CONSOLE, "namespace": "loans_silver",
+            "tables": ["*"], "privileges": ["SELECT"], "masked": [m]}]));
+        let (_, invalid) = document(&g, &[]);
+        assert_eq!(invalid.len(), 1, "{m}");
+    }
+    // Masks go on reads only.
+    let g = grants(
+        json!([{"subject": "job_maint_loans", "namespace": "loans_silver",
+        "tables": ["*"], "privileges": ["SELECT", "INSERT"],
+        "masked": [{"column": "a", "type": "varchar"}]}]),
+    );
+    assert_eq!(document(&g, &[]).1.len(), 1);
+}
+
+/// A small deterministic generator (xorshift), for the property below
+/// without a new dependency.
+struct Gen(u64);
+
+impl Gen {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn pick<'a>(&mut self, of: &[&'a str]) -> &'a str {
+        of[(self.next() % of.len() as u64) as usize]
+    }
+    fn name(&mut self) -> String {
+        let chars = b"abcdefghijklmnopqrstuvwxyzABCZ0123456789_ \"'-.";
+        let n = 1 + (self.next() % 20) as usize;
+        (0..n)
+            .map(|_| chars[(self.next() % chars.len() as u64) as usize] as char)
+            .collect()
+    }
+}
+
+#[test]
+fn every_masked_column_gets_a_mask_of_its_type_and_no_other_column_does() {
+    let types = [
+        "varchar",
+        "varchar(1)",
+        "varchar(255)",
+        "integer",
+        "bigint",
+        "double",
+        "decimal(12, 2)",
+        "date",
+        "timestamp(6)",
+        "boolean",
+        "char(3)",
+        "varbinary",
+    ];
+    let mut g = Gen(0x9e37_79b9_7f4a_7c15);
+    for _ in 0..500 {
+        let n = 1 + (g.next() % 8) as usize;
+        let masked: Vec<Value> = (0..n)
+            .map(|_| {
+                let ty = g.pick(&types);
+                if g.next().is_multiple_of(5) {
+                    json!({"column": g.name()})
+                } else {
+                    json!({"column": g.name(), "type": ty})
+                }
+            })
+            .collect();
+        let core = grants(json!([
+            {"subject": CONSOLE, "namespace": "loans_bronze", "tables": ["*"],
+             "privileges": ["SELECT"], "masked": masked},
+            {"subject": CONSOLE, "namespace": "loans_silver", "tables": ["*"],
+             "privileges": ["SELECT"]}
+        ]));
+        let (doc, invalid) = document(&core, &[]);
+        assert!(invalid.is_empty());
+        let t = tables(&doc);
+        let rule = t
+            .iter()
+            .find(|r| r["schema"] == "loans_bronze" && r["table"] == ".*")
+            .unwrap();
+        let cols = rule["columns"].as_array().unwrap();
+        let mut seen = std::collections::BTreeSet::new();
+        let masked: Vec<&Value> = masked
+            .iter()
+            .filter(|m| seen.insert(m["column"].as_str().unwrap().to_lowercase()))
+            .collect();
+        assert_eq!(cols.len(), masked.len(), "each column once");
+        for (c, m) in cols.iter().zip(&masked) {
+            let name = m["column"].as_str().unwrap();
+            assert_eq!(c["name"], name.to_lowercase());
+            let mask = c["mask"].as_str().unwrap();
+            match m["type"].as_str() {
+                Some(ty) if ty.starts_with("varchar") => {
+                    assert!(mask.ends_with(&format!(" AS {ty})")), "{mask}");
+                    let quoted = format!("\"{}\"", name.to_lowercase().replace('"', "\"\""));
+                    assert_eq!(mask.matches(&quoted).count(), 3, "{mask}");
+                    // The quoted name is the only text taken from the grant.
+                    let rest = mask.replace(&quoted, "C");
+                    assert_eq!(
+                        rest,
+                        format!(
+                            "CAST(CASE WHEN C IS NULL THEN NULL WHEN length(C) > 4 \
+                             THEN '••••' || substr(C, -4) ELSE '••••' END AS {ty})"
+                        )
+                    );
+                }
+                _ => assert_eq!(mask, "NULL"),
+            }
+        }
+        // The unmasked grant's rule carries none.
+        let other = t
+            .iter()
+            .find(|r| r["schema"] == "loans_silver" && r["table"] == ".*")
+            .unwrap();
+        assert!(other.get("columns").is_none());
+    }
+}
+
+#[test]
+fn the_catalog_user_owns_the_sources_schemas_and_tables_and_reads_none() {
+    let (doc, _) = document(&core(), &[]);
+    let schemas = doc["schemas"].as_array().unwrap();
+    assert!(schemas
+        .contains(&json!({"user": "job_catalog", "catalog": "src_[a-z0-9_]+", "owner": true})));
+    let t = tables(&doc);
+    let rule = t
+        .iter()
+        .find(|r| r["user"] == "job_catalog")
+        .expect("job_catalog's table rule");
+    assert_eq!(rule["catalog"], "src_[a-z0-9_]+");
+    assert_eq!(rule["privileges"], json!(["OWNERSHIP"]));
 }

@@ -23,6 +23,9 @@ pub struct NewChain {
     pub origin: String,
     pub trigger: Trigger,
     pub steps: Vec<ChainStep>,
+    /// What its module says it is about (`{"dataset": …}`), shown with its
+    /// runs; `{}` for none.
+    pub labels: serde_json::Value,
     pub now: DateTime<Utc>,
 }
 
@@ -45,8 +48,8 @@ impl PgStore {
         };
         let id = sqlx::query_scalar(
             "INSERT INTO chains (flow_id, origin, trigger, triggered_by, schedule_id, steps,
-                                 created_at)
-             VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6, $7)
+                                 created_at, labels)
+             VALUES ($1::uuid, $2, $3, $4, $5::uuid, $6, $7, $8)
              ON CONFLICT (origin) DO NOTHING RETURNING id::text",
         )
         .bind(&c.flow_id)
@@ -56,6 +59,11 @@ impl PgStore {
         .bind(schedule)
         .bind(Json(&c.steps))
         .bind(c.now)
+        .bind(if c.labels.is_object() {
+            c.labels.clone()
+        } else {
+            serde_json::json!({})
+        })
         .fetch_optional(&self.pool)
         .await?;
         Ok(id)
@@ -219,8 +227,8 @@ const CORE_JOB: &str = "core-job:";
 const CORE_JOB_UUID: &str =
     "^core-job:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 
-/// Queues the step's first run on the chain's flow: its engine, line,
-/// cluster and timeout, the step's kind, and the step's parameters over the
+/// Queues the step's first run on the chain's flow: its engine and line
+/// (or the step's own engine, line `-`), cluster and timeout, the step's kind, and the step's parameters over the
 /// flow's. A step queued already is not queued again. The last step of a
 /// chain the core started for a job (origin `core-job:<uuid>`) is that
 /// job's run: its first run takes the job's id, the run the core compiles
@@ -244,7 +252,8 @@ async fn queue_step(
                            queued_at, not_before)
          SELECT CASE WHEN c.origin ~* $6 AND $2 = jsonb_array_length(c.steps) - 1
                      THEN substr(c.origin, $7)::uuid ELSE gen_random_uuid() END,
-                f.id, f.engine, f.line, $3, f.cluster, c.trigger, c.triggered_by,
+                f.id, COALESCE($8, f.engine), CASE WHEN $8 IS NULL THEN f.line ELSE '-' END,
+                $3, CASE WHEN $8 IS NULL THEN f.cluster END, c.trigger, c.triggered_by,
                 c.schedule_id, f.parameters || $4, f.timeout_secs, c.id, $2, $5, $5
            FROM chains c JOIN flows f ON f.id = c.flow_id
           WHERE c.id = $1::uuid
@@ -258,6 +267,7 @@ async fn queue_step(
     .bind(now)
     .bind(CORE_JOB_UUID)
     .bind(i32::try_from(CORE_JOB.len() + 1).map_err(|_| corrupt("origin"))?)
+    .bind(s.engine.as_deref())
     .execute(&mut *tx)
     .await?;
     Ok(())
