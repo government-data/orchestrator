@@ -115,7 +115,7 @@ export const RunDetail = () => {
                 {t("run.cancel")}
               </button>
               <Show when={offer === "refused"}>
-                <span class="muted" style={{ "font-size": "12px", "align-self": "center" }}>
+                <span class="muted run-refused">
                   {t("flows.cannotCancel")}
                 </span>
               </Show>

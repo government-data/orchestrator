@@ -42,6 +42,7 @@
      carries (app.css sets the root as a share of it). Titles keep their
      desktop size from about 600 px up and shrink with a phone's screen. */
   --text-title: clamp(1.15rem, 0.6rem + 2.4vw, 1.6rem);
+  --text-title-sm: clamp(1.1rem, 0.8rem + 1.4vw, 1.25rem);
 
   /* --- Semantic tokens: light (default) ------------------------------ */
   color-scheme: light;
@@ -162,6 +163,22 @@
     textarea
   ) {
   --color-border: var(--color-input-border);
+}
+
+/* A button with an edge draws it in the text boxes' gray, not the panels'
+   faint hairline: its own rule's `var(--color-border)` is re-pointed here,
+   as for the text boxes. Zero specificity, so a primary, danger or selected
+   button's own colour still wins. */
+:where(button, .btn) {
+  --color-border: var(--color-input-border);
+}
+
+/* Keyboard focus: every control shows the same accent ring as Settings'
+   forms instead of the browser's own outline. Zero specificity, so a
+   control with its own focus style keeps it. */
+:where(input, select, textarea, button, summary, a):focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
 }
 
 /* Controls take the page's typeface and size instead of the browser's own
