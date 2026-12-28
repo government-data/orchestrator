@@ -1,6 +1,7 @@
 import { render } from "solid-js/web";
 import { App } from "./App";
 import { isLang, lang, setLang } from "./i18n";
+import { watchTables } from "./shell/tableLabels";
 import "./shell/theme.css";
 import "./shell/app.css";
 import "./shell/parts.css";
@@ -28,3 +29,5 @@ addEventListener("storage", (e) => {
 document.documentElement.lang = lang();
 
 render(() => <App />, document.getElementById("root")!);
+// On a phone tables show as cards: each cell names its column.
+watchTables();

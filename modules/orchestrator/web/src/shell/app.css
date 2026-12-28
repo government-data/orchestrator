@@ -15,12 +15,29 @@ body,
 /* A laptop's screen: everything a little smaller, as it is all in rem. The
    root is a share of the browser's own font size (16 px unless the person
    changed it), never a fixed px, so a larger browser font still carries. A
-   phone keeps the laptop's 87.5 % (14 px body); its titles shrink with the
-   screen (theme.css's --text-title). */
+   phone takes the browser's full size (16 px body), so the smallest texts
+   (0.75rem) stay at 12 px; its titles shrink with the screen (theme.css's
+   --text-title tokens). */
 @media (max-width: 1366px) {
   html {
     font-size: 87.5%;
   }
+}
+
+@media (max-width: 600px) {
+  html {
+    font-size: 100%;
+  }
+}
+
+/* A section's and a card's headings: the core's sizes (theme.css), shrinking
+   with a phone's screen. Zero specificity: a heading's own class wins. */
+:where(h2) {
+  font-size: var(--text-title-sm);
+}
+
+:where(h3) {
+  font-size: 1rem;
 }
 
 body {

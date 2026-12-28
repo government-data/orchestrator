@@ -37,7 +37,7 @@
 
 .log-line__stream {
   font-weight: 600;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   letter-spacing: 0.03em;
   color: #74c0fc;
   align-self: center;
@@ -57,4 +57,10 @@
 .log-line--err .log-line__stream,
 .log-line--err .log-line__text {
   color: #ffa8a8;
+}
+
+/* Why a run cannot be cancelled, beside its disabled button. */
+.run-refused {
+  align-self: center;
+  font-size: 0.8rem;
 }
