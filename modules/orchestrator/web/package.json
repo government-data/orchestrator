@@ -24,5 +24,10 @@
     "vite": "^6.4.4",
     "vite-plugin-solid": "^2.11.14",
     "vitest": "^4.1.12"
+  },
+  "pnpm": {
+    "overrides": {
+      "parse5@>=7.0.0 <8.1.1": "^8.1.1"
+    }
   }
 }
