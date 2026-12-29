@@ -319,3 +319,58 @@ fn a_step_s_engine_must_be_well_formed() {
     s.engine = Some("Files!".into());
     assert!(orchestration_model::validate_steps(&[s]).is_err());
 }
+
+#[tokio::test]
+async fn a_forgotten_setup_runs_again_with_the_same_fingerprint() {
+    let db = common::database().await;
+    let store = db.store();
+    let flow = flow(&store).await;
+    let now = at("2026-11-25T10:00:00Z");
+    store
+        .start_chain(&chain(&flow, "fire-1", "f1", now))
+        .await
+        .unwrap();
+    store.move_chains(now).await.unwrap();
+    assert_eq!(
+        run_one(&store, now, FinalState::Succeeded).await.1,
+        "prepare"
+    );
+    let t = now + Duration::minutes(1);
+    store.move_chains(t).await.unwrap();
+
+    // Asked before the setup was done: kept, as made again since.
+    let early = store
+        .forget_setups(&[("dataset:sales".into(), now - Duration::minutes(1))])
+        .await
+        .unwrap();
+    assert_eq!(early.newer, ["dataset:sales"]);
+    assert!(early.forgotten.is_empty());
+
+    // The dataset deleted: forgotten, and a key never done is gone too.
+    let asked = t + Duration::minutes(1);
+    let done = store
+        .forget_setups(&[
+            ("dataset:sales".into(), asked),
+            ("dataset:never".into(), asked),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(done.forgotten, ["dataset:sales", "dataset:never"]);
+    assert!(done.newer.is_empty());
+
+    // Made again with the same columns: its tables are prepared again.
+    let next = asked + Duration::hours(1);
+    store
+        .start_chain(&chain(&flow, "fire-2", "f1", next))
+        .await
+        .unwrap();
+    store.move_chains(next).await.unwrap();
+    let queued: Vec<String> = sqlx::query_scalar(
+        "SELECT r.kind FROM runs r JOIN chains c ON c.id = r.chain_id
+          WHERE c.origin = 'fire-2' AND r.state = 'queued'",
+    )
+    .fetch_all(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(queued, ["prepare"]);
+}

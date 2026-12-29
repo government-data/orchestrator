@@ -41,6 +41,7 @@ mod scheduler;
 mod sealer;
 mod serve;
 mod settings;
+mod setup_forget;
 mod token;
 mod web;
 mod web_auth;

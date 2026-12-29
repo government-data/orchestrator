@@ -672,3 +672,32 @@ async fn a_retired_folder_without_permission_takes_the_broadest() {
     let (_, folders) = get(&app, "/api/v1/folders").await;
     assert_eq!(names(&folders, "folders"), ["Calidad · erp"]);
 }
+
+#[tokio::test]
+async fn a_module_forgets_its_setups_over_http() {
+    let h = harness().await;
+    h.register().await;
+    let c = core(&h);
+    sqlx::query("INSERT INTO setups (key, fingerprint, done_at) VALUES ('dataset:a', 'f', now())")
+        .execute(h.store.pool())
+        .await
+        .unwrap();
+    let body = json!({"setups": [
+        {"key": "dataset:a", "before": "2999-01-01T00:00:00Z"},
+        {"key": "source:gone", "before": "2999-01-01T00:00:00Z"}]});
+    let (status, done) = send(&c, Method::POST, "/internal/setups/forget", &body).await;
+    assert_eq!(status, StatusCode::OK, "{done}");
+    assert_eq!(
+        done["forgotten"],
+        json!(["dataset:a", "source:gone"]),
+        "{done}"
+    );
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM setups")
+        .fetch_one(h.store.pool())
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+    let bad = json!({"setups": [{"key": "", "before": "2999-01-01T00:00:00Z"}]});
+    let (status, _) = send(&c, Method::POST, "/internal/setups/forget", &bad).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
