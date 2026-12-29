@@ -4,12 +4,12 @@
 # no engine. Its version is the module's own; a release tag is
 # `orchestrator-v` + this version.
 name: orchestrator
-version: 0.2.0
+version: 0.3.0
 
 requires:
   # The core it runs against (sdk decision 0026: every module requires
-  # it; its /v1 API as of 1.4.0).
-  core: ">=1.4.0"
+  # it; its /v1 API as of 1.5.0).
+  core: ">=1.5.0"
 
 provides:
   capabilities:
