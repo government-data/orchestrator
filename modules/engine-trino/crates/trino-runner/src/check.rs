@@ -84,12 +84,17 @@ pub struct Class {
 }
 
 /// The class of Trino's error by its kind (`trino_client::TrinoError::
-/// kind`: the error name, or `unavailable`, `refused`, `gone`).
+/// kind`: the error name, or `unavailable`, `unreadable`, `refused`,
+/// `gone`).
 #[must_use]
 pub fn class(kind: &str) -> Class {
     let (class, transient) = match kind {
         "unavailable" => ("trino_unavailable", true),
         "gone" => ("trino_query_gone", true),
+        // Trino answered what the client cannot read: asking again gets the
+        // same answer (2026-12-29: a deep plan's page, then read as
+        // `unavailable`, was repeated for 30 minutes).
+        "unreadable" => ("trino_response_unreadable", false),
         "SERVER_STARTING_UP" => ("trino_starting", true),
         "CLUSTER_OUT_OF_MEMORY" => ("trino_out_of_memory", true),
         "QUERY_QUEUE_FULL" => ("trino_queue_full", true),

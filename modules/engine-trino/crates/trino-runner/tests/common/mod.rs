@@ -233,6 +233,8 @@ pub enum Script {
     Fail(&'static str),
     /// A failure with its error type (or a refusal's status).
     Failed(&'static str, &'static str),
+    /// Trino's answer could not be read: why, as the client says it.
+    Unreadable(&'static str),
     Wait,
 }
 
@@ -327,6 +329,13 @@ impl Trino for FakeTrino {
                 kind: kind.into(),
                 detail: Some(detail.into()),
                 message: Some(format!("line 1:8: {kind}\n  as Trino says it")),
+                mismatch: None,
+                missing: None,
+            }),
+            Script::Unreadable(why) => Err(TrinoFailure {
+                kind: "unreadable".into(),
+                detail: None,
+                message: Some(format!("trino's answer could not be read: {why}")),
                 mismatch: None,
                 missing: None,
             }),

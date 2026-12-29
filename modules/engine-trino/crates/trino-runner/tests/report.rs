@@ -204,6 +204,32 @@ async fn a_job_cut_by_the_system_is_not_reported() {
 }
 
 #[tokio::test]
+async fn an_unreadable_answer_fails_for_good_and_says_why() {
+    let core = FakeCore::new(evaluate(), vec![]);
+    let (runner, fake, trino) = setup(core.clone());
+    script(&trino);
+    let why = "recursion limit exceeded at line 1 column 6000";
+    trino.on("INSERT 42", vec![Script::Unreadable(why)]);
+    let run = fake.queue_run("evaluate", parameters("loans", "2026-10-31"));
+    run_one(&runner).await;
+    let r = fake.run(&run).unwrap();
+    assert_eq!(r.state, RunState::Failed, "not repeated");
+    assert_eq!(r.error_class.as_deref(), Some("trino_response_unreadable"));
+    let said = format!("trino's answer could not be read: {why}");
+    let lines: Vec<&str> = r.logs.iter().map(|l| l.line.as_str()).collect();
+    assert!(
+        lines.contains(&format!("statement insert: Trino says: {said}").as_str()),
+        "{lines:?}"
+    );
+    let (_, report) = &reports(&core)[0];
+    let last = report.statements.last().unwrap();
+    assert_eq!(
+        (last.id.as_str(), last.message.as_deref()),
+        ("insert", Some(said.as_str()))
+    );
+}
+
+#[tokio::test]
 async fn a_resumed_attempt_reports_the_earlier_statements_done_without_rows() {
     let core = FakeCore::new(evaluate(), vec![]);
     let (runner, fake, trino) = setup(core.clone());

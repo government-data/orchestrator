@@ -5,7 +5,7 @@
 # `engine-trino-v` + this version. Trino's release is `trino-cluster`'s
 # version, which query-trino's workers require exactly.
 name: engine-trino
-version: 0.1.4
+version: 0.2.0
 
 provides:
   capabilities:
@@ -32,8 +32,8 @@ provides:
 
 requires:
   # The core it runs against (sdk decision 0026: every module requires
-  # it; its /v1 API as of 1.4.0).
-  core: ">=1.4.0"
+  # it; its /v1 API as of 1.5.0).
+  core: ">=1.5.0"
   capabilities:
     - name: lake
       version: 1

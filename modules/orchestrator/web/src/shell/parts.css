@@ -16,7 +16,7 @@
 }
 
 .section h2 {
-  font-size: 1.05rem;
+  font-size: var(--text-title-sm);
   margin: 0 0 var(--space-3);
 }
 
@@ -45,6 +45,76 @@
   font-size: 0.8rem;
   text-transform: uppercase;
   letter-spacing: 0.03em;
+}
+
+/* A phone: a table's rows are cards and each cell shows its column's name
+   above its value (`data-label`, written by shell/tableLabels.ts from the
+   header row), so a list never needs a sideways scroll and every row's
+   actions stay in reach. A table of data values (`.table--grid`: a preview,
+   a test's rows) keeps its columns and scrolls in its own box. A header
+   that sorts stays, as a row of buttons above the cards. */
+@media (max-width: 600px) {
+  .table:not(.table--grid),
+  .table:not(.table--grid) tbody,
+  .table:not(.table--grid) tr {
+    display: block;
+    width: 100%;
+  }
+
+  .table:not(.table--grid) thead tr {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-1) var(--space-3);
+  }
+
+  .table:not(.table--grid) thead th:not(:has(button)) {
+    display: none;
+  }
+
+  .table:not(.table--grid) thead:not(:has(th button)) {
+    display: none;
+  }
+
+  /* Two values side by side; the row's first cell (what it is) and a cell
+     with no column name (its actions) take the whole width. */
+  .table:not(.table--grid) tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding: var(--space-2) 0;
+    border-bottom: 1px solid var(--color-border);
+  }
+
+  .table:not(.table--grid) tbody td:first-child,
+  .table:not(.table--grid) tbody td:not([data-label]) {
+    grid-column: 1 / -1;
+  }
+
+  .table:not(.table--grid) tbody tr:last-child {
+    border-bottom: none;
+  }
+
+  .table:not(.table--grid) td {
+    display: block;
+    padding: var(--space-1) var(--space-3);
+    border-bottom: none;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+
+  .table:not(.table--grid) td:empty {
+    display: none;
+  }
+
+  .table:not(.table--grid) td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.1rem;
+    color: var(--color-muted);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+  }
 }
 
 .table tr:last-child td {
@@ -112,7 +182,7 @@
   gap: 6px;
   padding: 2px var(--space-2);
   border-radius: var(--radius-pill);
-  font-size: 12px;
+  font-size: 0.8rem;
   white-space: nowrap;
   background: var(--color-muted-soft);
   color: var(--color-text);
@@ -296,7 +366,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
-  font-size: 13px;
+  font-size: 0.85rem;
   color: var(--color-muted);
 }
 
@@ -463,4 +533,21 @@
   font-size: 0.75rem;
   color: var(--color-muted);
   font-family: var(--font-mono, ui-monospace, monospace);
+}
+
+/* Rows where a text box or select sits beside its buttons (the toolbars,
+   "run with" variables): every control one height, centred. */
+.toolbar > :is(select, input:not([type="checkbox"])),
+.toolbar:has(> :is(select, input:not([type="checkbox"]), .toolbar__labelled))
+  > .btn,
+.toolbar__labelled > :is(select, input:not([type="checkbox"])),
+.run-with__row > :is(input, select, .btn) {
+  box-sizing: border-box;
+  height: var(--control-height, 2.5rem);
+}
+
+.toolbar:has(> :is(select, input:not([type="checkbox"]), .toolbar__labelled))
+  > .btn,
+.run-with__row > .btn {
+  justify-content: center;
 }

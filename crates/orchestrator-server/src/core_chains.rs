@@ -180,6 +180,10 @@ pub fn chains_router<C: Clock + Clone>(state: Arc<PortState<C>>) -> Router {
             post(crate::module_flows::forget::<C>),
         )
         .route(
+            "/internal/setups/forget",
+            post(crate::setup_forget::forget::<C>),
+        )
+        .route(
             "/internal/module-flows/strays",
             axum::routing::get(crate::module_strays::list::<C>)
                 .post(crate::module_strays::adopt::<C>),
