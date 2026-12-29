@@ -3514,9 +3514,10 @@ dependencies = [
 [[package]]
 name = "trino-client"
 version = "0.1.0"
-source = "git+https://github.com/government-data/trino?rev=61a8164e80706f28c6ae8f389373cbfb693a06aa#61a8164e80706f28c6ae8f389373cbfb693a06aa"
+source = "git+https://github.com/government-data/trino?rev=a0a9a20b0d01f6303d54824bd7de730fe6e97839#a0a9a20b0d01f6303d54824bd7de730fe6e97839"
 dependencies = [
  "reqwest",
+ "serde",
  "serde_json",
  "tokio",
  "tracing",
