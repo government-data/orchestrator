@@ -160,6 +160,8 @@ fn errors_are_classed_by_name() {
         "too_big_for_tier"
     );
     assert!(!class("TRANSACTION_CONFLICT").transient);
+    assert_eq!(class("unreadable").class, "trino_response_unreadable");
+    assert!(!class("unreadable").transient, "the same answer again");
     assert_eq!(class("PERMISSION_DENIED").class, "permission_denied");
     assert_eq!(class("SYNTAX_ERROR").class, "syntax_error");
     assert_eq!(class("DIVISION_BY_ZERO").class, "statement_failed");

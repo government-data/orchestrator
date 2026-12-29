@@ -35,8 +35,13 @@ fn failure(e: &trino_client::TrinoError) -> TrinoFailure {
         }
         _ => None,
     };
+    // Why Trino could not be had or read, in the client's words (no value
+    // of the data): a run cut or failed that way says so (2026-12-29: a deep
+    // plan's unreadable page failed as `trino_unavailable` with no cause).
     let message = match e {
         trino_client::TrinoError::Failed { message, .. } => trino_runner::one_line(message),
+        trino_client::TrinoError::Unavailable(_) => trino_runner::one_line(&e.to_string()),
+        _ if e.kind() == "unreadable" => trino_runner::one_line(&e.to_string()),
         _ => None,
     };
     TrinoFailure {
@@ -84,5 +89,24 @@ impl Trino for ClientTrino {
 
     async fn ended(&self, token: &str, id: &str) -> Result<bool, TrinoFailure> {
         self.0.query_ended(token, id).await.map_err(|e| failure(&e))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use trino_client::TrinoError;
+
+    use super::failure;
+
+    #[test]
+    fn why_trino_could_not_be_had_is_the_message() {
+        let f = failure(&TrinoError::Unavailable("error sending request".into()));
+        assert_eq!(f.kind, "unavailable");
+        assert_eq!(
+            f.message.as_deref(),
+            Some("trino unavailable: error sending request")
+        );
+        assert_eq!(failure(&TrinoError::Gone).message, None);
+        assert_eq!(failure(&TrinoError::Refused(401)).message, None);
     }
 }
